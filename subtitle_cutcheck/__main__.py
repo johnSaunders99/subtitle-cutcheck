@@ -1,0 +1,44 @@
+import argparse
+import json
+import sys
+from dataclasses import asdict
+from pathlib import Path
+
+from .checker import check, milliseconds
+
+
+def duration(text):
+    try:
+        value = milliseconds(text)
+        if value <= 0:
+            raise ValueError("video duration must be positive")
+        return value
+    except ValueError as error:
+        raise argparse.ArgumentTypeError(str(error)) from error
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="Read-only SRT timing gate before publication.")
+    parser.add_argument("subtitle", type=Path, help="UTF-8 SRT file (BOM accepted)")
+    parser.add_argument("--duration", required=True, type=duration, metavar="HH:MM:SS,mmm",
+                        help="exact video duration; cues may end at, but not after, this time")
+    parser.add_argument("--json", action="store_true", help="emit a structured report")
+    args = parser.parse_args(argv)
+    try:
+        report = check(args.subtitle.read_text(encoding="utf-8-sig"), args.duration)
+    except (OSError, UnicodeError, ValueError) as error:
+        print(f"subtitle-cutcheck: {error}", file=sys.stderr)
+        return 2
+    if args.json:
+        print(json.dumps({**asdict(report), "passed": report.passed}, ensure_ascii=True))
+    else:
+        for issue in report.issues:
+            cue = f"cue {issue.cue}" if issue.cue is not None else "document"
+            print(f"line {issue.line} | {cue} | {issue.code}: {issue.message}")
+        print(f"{report.cues} cues | {report.timed_cues} valid intervals | "
+              f"{len(report.issues)} issues | {'passed' if report.passed else 'failed'}")
+    return 0 if report.passed else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,115 @@
+"""Pure SRT timing checks. Intervals are half-open: touching cues are valid."""
+import re
+from dataclasses import dataclass
+
+TIMECODE = re.compile(r"([0-9]{2,}):([0-5][0-9]):([0-5][0-9]),([0-9]{3})")
+TIMING = re.compile(r"\s*(\S+)\s+-->\s+(\S+)\s*")
+
+
+def milliseconds(text):
+    match = TIMECODE.fullmatch(text)
+    if match is None:
+        raise ValueError("expected HH:MM:SS,mmm (minutes/seconds 00..59)")
+    hours, minutes, seconds, millis = map(int, match.groups())
+    return ((hours * 60 + minutes) * 60 + seconds) * 1000 + millis
+
+
+@dataclass(frozen=True)
+class Issue:
+    code: str
+    line: int
+    cue: int | None
+    message: str
+    related_cue: int | None = None
+
+
+@dataclass(frozen=True)
+class Cue:
+    number: int
+    line: int
+    start: int
+    end: int
+
+
+@dataclass
+class Report:
+    cues: int
+    timed_cues: int
+    duration_ms: int
+    issues: list[Issue]
+
+    @property
+    def passed(self):
+        return not self.issues
+
+
+def check(text, duration_ms):
+    if type(duration_ms) is not int or duration_ms <= 0:
+        raise ValueError("duration_ms must be a positive integer")
+    blocks = []
+    pending = []
+    for line, content in enumerate(text.removeprefix("\ufeff").splitlines(), 1):
+        if content.strip():
+            pending.append((line, content))
+        elif pending:
+            blocks.append(pending)
+            pending = []
+    if pending:
+        blocks.append(pending)
+
+    issues = []
+    cues = []
+    seen = set()
+    previous_start = None
+    if not blocks:
+        issues.append(Issue("empty_document", 1, None, "no subtitle cues found"))
+    for block in blocks:
+        first_line, index = block[0]
+        if not re.fullmatch(r"[0-9]+", index.strip()) or int(index) <= 0:
+            issues.append(Issue("invalid_index", first_line, None, "cue index must be a positive integer"))
+            continue
+        number = int(index)
+        if number in seen:
+            issues.append(Issue("duplicate_index", first_line, number, "cue index is repeated"))
+        seen.add(number)
+        if len(block) < 2 or (timing := TIMING.fullmatch(block[1][1])) is None:
+            issues.append(Issue("invalid_timing", block[1][0] if len(block) > 1 else first_line,
+                                number, "expected START --> END on the second line"))
+            continue
+        line = block[1][0]
+        try:
+            start, end = map(milliseconds, timing.groups())
+        except ValueError as error:
+            issues.append(Issue("invalid_timecode", line, number, str(error)))
+            continue
+        if len(block) < 3:
+            issues.append(Issue("empty_text", line, number, "cue has no subtitle text"))
+        for offset in range(3, len(block)):
+            if (re.fullmatch(r"[0-9]+", block[offset - 1][1].strip()) and
+                    TIMING.fullmatch(block[offset][1])):
+                issues.append(Issue("missing_separator", block[offset - 1][0], number,
+                                    "possible cue inside subtitle text; separate cues with a blank line"))
+        if start >= end:
+            issues.append(Issue("invalid_range", line, number, "start must be earlier than end"))
+            continue
+        cue = Cue(number, line, start, end)
+        cues.append(cue)
+        if previous_start is not None and start < previous_start:
+            issues.append(Issue("out_of_order", line, number, "start precedes the previous cue's start"))
+        previous_start = start
+        if end > duration_ms:
+            issues.append(Issue("past_end", line, number,
+                                f"ends at {end} ms, beyond video duration {duration_ms} ms"))
+
+    # Track the furthest end, not merely the previous cue: this detects a short
+    # cue nested inside an earlier long cue, including when input is unordered.
+    furthest = None
+    for cue in sorted(cues, key=lambda x: (x.start, x.line)):
+        if furthest is not None and cue.start < furthest.end:
+            issues.append(Issue("overlap", cue.line, cue.number,
+                                f"overlaps cue {furthest.number} (line {furthest.line})",
+                                related_cue=furthest.number))
+        if furthest is None or cue.end > furthest.end:
+            furthest = cue
+    issues.sort(key=lambda x: (x.line, x.code))
+    return Report(len(blocks), len(cues), duration_ms, issues)

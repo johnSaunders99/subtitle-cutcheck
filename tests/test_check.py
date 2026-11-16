@@ -1,0 +1,118 @@
+import json
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+from subtitle_cutcheck.checker import check, milliseconds
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def cue(number, start, end, text="Synthetic caption"):
+    return f"{number}\n{start} --> {end}\n{text}\n"
+
+
+class Timing(unittest.TestCase):
+    def test_exact_integer_milliseconds_and_long_hours(self):
+        self.assertEqual(milliseconds("00:01:02,003"), 62003)
+        self.assertEqual(milliseconds("100:00:00,001"), 360000001)
+        for value in ("00:60:00,000", "00:00:60,000", "00:00:01.000", "-1:00:00,000",
+                      "00:00:00,1", "0:00:00,000", "00:00:00,000 trailing"):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                milliseconds(value)
+
+    def test_valid_bom_crlf_touching_and_end_equality(self):
+        text = "\ufeff" + (ROOT / "examples/valid.srt").read_text(encoding="utf-8").replace("\n", "\r\n")
+        report = check(text, 8000)
+        self.assertTrue(report.passed)
+        self.assertEqual((report.cues, report.timed_cues), (3, 3))
+
+    def test_broken_example_has_precise_lines_and_codes(self):
+        report = check((ROOT / "examples/broken.srt").read_text(encoding="utf-8"), 8000)
+        self.assertEqual([(x.line, x.cue, x.code) for x in report.issues],
+                         [(6, 2, "overlap"), (10, 3, "invalid_range"), (14, 4, "past_end")])
+
+    def test_nested_overlap_is_not_missed(self):
+        text = "\n".join([cue(1, "00:00:00,000", "00:00:10,000"),
+                           cue(2, "00:00:01,000", "00:00:02,000"),
+                           cue(3, "00:00:03,000", "00:00:04,000")])
+        report = check(text, 10000)
+        self.assertEqual([(x.cue, x.related_cue) for x in report.issues], [(2, 1), (3, 1)])
+
+    def test_unordered_cues_still_get_overlap_checks(self):
+        text = cue(1, "00:00:02,000", "00:00:04,000") + "\n" + cue(2, "00:00:01,000", "00:00:03,000")
+        report = check(text, 5000)
+        self.assertEqual({x.code for x in report.issues}, {"out_of_order", "overlap"})
+
+    def test_invalid_blocks_do_not_hide_later_valid_cues(self):
+        text = "bad\n00:00:00,000 --> 00:00:01,000\nInvalid index\n\n" + cue(2, "00:00:03,000", "00:00:04,000")
+        report = check(text, 5000)
+        self.assertEqual((report.cues, report.timed_cues), (2, 1))
+        self.assertEqual(report.issues[0].code, "invalid_index")
+
+    def test_invalid_timing_and_timecode_and_empty_text(self):
+        cases = [("1\nno arrow\nText", "invalid_timing"),
+                 (cue(1, "00:61:00,000", "00:62:00,000"), "invalid_timecode"),
+                 ("1\n00:00:01,000 --> 00:00:02,000", "empty_text"),
+                 (cue(1, "00:00:01,000", "00:00:01,000"), "invalid_range")]
+        for text, code in cases:
+            with self.subTest(code=code):
+                self.assertEqual(check(text, 5000).issues[0].code, code)
+
+    def test_empty_input_is_not_a_pass_and_duplicate_ids_fail(self):
+        self.assertEqual(check("\n  \n", 1000).issues[0].code, "empty_document")
+        text = cue(1, "00:00:00,000", "00:00:01,000") + "\n" + cue(1, "00:00:01,000", "00:00:02,000")
+        self.assertEqual(check(text, 2000).issues[0].code, "duplicate_index")
+
+    def test_duration_must_be_positive_integer(self):
+        for value in (0, -1, 1.5, True):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                check("", value)
+
+    def test_missing_blank_separator_does_not_silently_pass(self):
+        text = cue(1, "00:00:00,000", "00:00:01,000") + cue(2, "00:00:01,000", "00:00:09,000")
+        self.assertEqual(check(text, 8000).issues[0].code, "missing_separator")
+
+
+class CLI(unittest.TestCase):
+    def run_cli(self, *args):
+        return subprocess.run([sys.executable, "-m", "subtitle_cutcheck", *map(str, args)],
+                              cwd=ROOT, capture_output=True, text=True)
+
+    def test_both_examples_and_json_exit_codes(self):
+        for file, exit_code, issue_count in [("valid.srt", 0, 0), ("broken.srt", 1, 3)]:
+            with self.subTest(file=file):
+                result = self.run_cli(ROOT / "examples" / file, "--duration", "00:00:08,000", "--json")
+                self.assertEqual(result.returncode, exit_code, result.stderr)
+                report = json.loads(result.stdout)
+                self.assertEqual(len(report["issues"]), issue_count)
+                self.assertEqual(report["passed"], exit_code == 0)
+
+    def test_read_only_bom_and_multiline_text(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            file = Path(tmp) / "captions.srt"
+            original = ("\ufeff" + cue(1, "00:00:00,000", "00:00:01,000", "First\nSecond")).encode("utf-8")
+            file.write_bytes(original)
+            result = self.run_cli(file, "--duration", "00:00:01,000")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(file.read_bytes(), original)
+            self.assertEqual(list(Path(tmp).iterdir()), [file])
+
+    def test_missing_file_bad_encoding_and_bad_duration_return_two(self):
+        result = self.run_cli("examples/missing.srt", "--duration", "00:00:08,000")
+        self.assertEqual(result.returncode, 2)
+        with tempfile.TemporaryDirectory() as tmp:
+            file = Path(tmp) / "bad.srt"
+            file.write_bytes(b"\xff\xfe\x00")
+            self.assertEqual(self.run_cli(file, "--duration", "00:00:08,000").returncode, 2)
+        for value in ("00:00:00,000", "8", "00:99:00,000"):
+            with self.subTest(value=value):
+                result = self.run_cli("examples/valid.srt", "--duration", value)
+                self.assertEqual(result.returncode, 2)
+                self.assertNotIn("Traceback", result.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()
