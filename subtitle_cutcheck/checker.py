@@ -37,15 +37,18 @@ class Report:
     timed_cues: int
     duration_ms: int
     issues: list[Issue]
+    end_margin_ms: int = 0
 
     @property
     def passed(self):
         return not self.issues
 
 
-def check(text, duration_ms):
+def check(text, duration_ms, end_margin_ms=0):
     if type(duration_ms) is not int or duration_ms <= 0:
         raise ValueError("duration_ms must be a positive integer")
+    if type(end_margin_ms) is not int or not 0 <= end_margin_ms <= duration_ms:
+        raise ValueError("end_margin_ms must be an integer between zero and video duration")
     blocks = []
     pending = []
     for line, content in enumerate(text.removeprefix("\ufeff").splitlines(), 1):
@@ -100,6 +103,9 @@ def check(text, duration_ms):
         if end > duration_ms:
             issues.append(Issue("past_end", line, number,
                                 f"ends at {end} ms, beyond video duration {duration_ms} ms"))
+        elif duration_ms - end < end_margin_ms:
+            issues.append(Issue("insufficient_end_margin", line, number,
+                                f"only {duration_ms - end} ms before video end; required {end_margin_ms} ms"))
 
     # Track the furthest end, not merely the previous cue: this detects a short
     # cue nested inside an earlier long cue, including when input is unordered.
@@ -112,4 +118,4 @@ def check(text, duration_ms):
         if furthest is None or cue.end > furthest.end:
             furthest = cue
     issues.sort(key=lambda x: (x.line, x.code))
-    return Report(len(blocks), len(cues), duration_ms, issues)
+    return Report(len(blocks), len(cues), duration_ms, issues, end_margin_ms)

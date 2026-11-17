@@ -71,6 +71,24 @@ class Timing(unittest.TestCase):
             with self.subTest(value=value), self.assertRaises(ValueError):
                 check("", value)
 
+    def test_end_margin_199_200_201_milliseconds(self):
+        for gap, passed in ((199, False), (200, True), (201, True)):
+            with self.subTest(gap=gap):
+                end = f"00:00:07,{1000-gap:03d}"
+                report = check(cue(1, "00:00:01,000", end), 8000, end_margin_ms=200)
+                self.assertEqual(report.passed, passed)
+                self.assertEqual(report.end_margin_ms, 200)
+                if not passed:
+                    self.assertEqual(report.issues[0].code, "insufficient_end_margin")
+
+    def test_margin_default_and_past_end_remain_distinct(self):
+        self.assertTrue(check(cue(1, "00:00:01,000", "00:00:08,000"), 8000).passed)
+        report = check(cue(1, "00:00:01,000", "00:00:08,001"), 8000, 200)
+        self.assertEqual([x.code for x in report.issues], ["past_end"])
+        for margin in (-1, 8001, 0.5, True):
+            with self.subTest(margin=margin), self.assertRaises(ValueError):
+                check("", 8000, margin)
+
     def test_missing_blank_separator_does_not_silently_pass(self):
         text = cue(1, "00:00:00,000", "00:00:01,000") + cue(2, "00:00:01,000", "00:00:09,000")
         self.assertEqual(check(text, 8000).issues[0].code, "missing_separator")
@@ -99,6 +117,18 @@ class CLI(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(file.read_bytes(), original)
             self.assertEqual(list(Path(tmp).iterdir()), [file])
+
+    def test_margin_cli_and_invalid_margin(self):
+        result = self.run_cli("examples/valid.srt", "--duration", "00:00:08,000",
+                              "--end-margin-ms", "200", "--json")
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertEqual(json.loads(result.stdout)["issues"][0]["code"], "insufficient_end_margin")
+        for margin in ("-1", "8001", "0.5"):
+            with self.subTest(margin=margin):
+                result = self.run_cli("examples/valid.srt", "--duration", "00:00:08,000",
+                                      "--end-margin-ms", margin)
+                self.assertEqual(result.returncode, 2)
+                self.assertNotIn("Traceback", result.stderr)
 
     def test_missing_file_bad_encoding_and_bad_duration_return_two(self):
         result = self.run_cli("examples/missing.srt", "--duration", "00:00:08,000")

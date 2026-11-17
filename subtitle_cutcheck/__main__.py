@@ -23,9 +23,11 @@ def main(argv=None):
     parser.add_argument("--duration", required=True, type=duration, metavar="HH:MM:SS,mmm",
                         help="exact video duration; cues may end at, but not after, this time")
     parser.add_argument("--json", action="store_true", help="emit a structured report")
+    parser.add_argument("--end-margin-ms", type=int, default=0, metavar="MS",
+                        help="required gap before video end, in integer milliseconds (default: 0)")
     args = parser.parse_args(argv)
     try:
-        report = check(args.subtitle.read_text(encoding="utf-8-sig"), args.duration)
+        report = check(args.subtitle.read_text(encoding="utf-8-sig"), args.duration, args.end_margin_ms)
     except (OSError, UnicodeError, ValueError) as error:
         print(f"subtitle-cutcheck: {error}", file=sys.stderr)
         return 2

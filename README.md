@@ -31,6 +31,16 @@ python -m subtitle_cutcheck examples/broken.srt --duration 00:00:08,000 --json
 python -m unittest discover -s tests -v
 ```
 
+## 片尾留一點空白
+
+```sh
+python -m subtitle_cutcheck examples/valid.srt --duration 00:00:08,000 --end-margin-ms 200 --json
+```
+
+此例最後一句剛好到片尾，因此回報 `insufficient_end_margin`、退出 1。選擇這項改進，是為了在淡出或片尾切點前留出可設定的空白，而不改動字幕。`--end-margin-ms` 接受 0 到影片長度的整數毫秒；剛好提前指定時間結束有效，真正越過片尾仍只回報 `past_end`。未指定時預設為 0，原有判定不變；JSON 新增 `end_margin_ms` 記錄使用的門檻。
+
+驗證以提前 199、200、201 ms 的合成字幕，確認 200 ms 門檻分別失敗、通過、通過，另以 CLI 檢查錯誤參數及既有片尾相等行為。
+
 ## 下一個可驗證的改進
 
-加入可選的片尾安全間隔，例如要求字幕至少提前 200 ms 結束；用距離片尾 199、200、201 ms 的合成字幕驗證邊界，保留目前未指定時的判定。
+加入可選的最短顯示時間，以 499／500／501 ms 的合成字幕驗證 500 ms 門檻；未指定時不新增限制。
