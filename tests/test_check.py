@@ -93,6 +93,31 @@ class Timing(unittest.TestCase):
         text = cue(1, "00:00:00,000", "00:00:01,000") + cue(2, "00:00:01,000", "00:00:09,000")
         self.assertEqual(check(text, 8000).issues[0].code, "missing_separator")
 
+    def test_minimum_display_499_500_501_milliseconds(self):
+        for length, passed in ((499, False), (500, True), (501, True)):
+            with self.subTest(length=length):
+                report = check(cue(1, "00:00:01,000", f"00:00:01,{length:03d}"),
+                               3000, min_duration_ms=500)
+                self.assertEqual(report.passed, passed)
+                self.assertEqual(report.min_duration_ms, 500)
+                if not passed:
+                    self.assertEqual(report.issues[0].code, "too_short")
+
+    def test_minimum_default_and_invalid_range(self):
+        text = cue(1, "00:00:01,000", "00:00:01,001")
+        self.assertTrue(check(text, 2000).passed)
+        self.assertEqual([x.code for x in check(cue(1, "00:00:01,000", "00:00:01,000"),
+                                              2000, min_duration_ms=500).issues], ["invalid_range"])
+        for value in (-1, 1.5, True):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                check(text, 2000, min_duration_ms=value)
+
+    def test_minimum_combines_with_end_margin_and_overlap(self):
+        text = cue(1, "00:00:00,000", "00:00:02,000") + "\n" + cue(2, "00:00:01,600", "00:00:02,000")
+        report = check(text, 2000, end_margin_ms=200, min_duration_ms=500)
+        self.assertEqual({x.code for x in report.issues if x.cue == 2},
+                         {"too_short", "overlap", "insufficient_end_margin"})
+
 
 class CLI(unittest.TestCase):
     def run_cli(self, *args):
@@ -129,6 +154,19 @@ class CLI(unittest.TestCase):
                                       "--end-margin-ms", margin)
                 self.assertEqual(result.returncode, 2)
                 self.assertNotIn("Traceback", result.stderr)
+
+    def test_minimum_cli_and_bad_parameter(self):
+        result = self.run_cli("examples/brief.srt", "--duration", "00:00:02,000",
+                              "--min-duration-ms", "500", "--json")
+        self.assertEqual(result.returncode, 1, result.stderr)
+        report = json.loads(result.stdout)
+        self.assertEqual(report["min_duration_ms"], 500)
+        self.assertEqual(report["issues"][0]["code"], "too_short")
+        self.assertEqual(self.run_cli("examples/brief.srt", "--duration", "00:00:02,000").returncode, 0)
+        for value in ("-1", "1.5"):
+            with self.subTest(value=value):
+                self.assertEqual(self.run_cli("examples/brief.srt", "--duration", "00:00:02,000",
+                                              "--min-duration-ms", value).returncode, 2)
 
     def test_missing_file_bad_encoding_and_bad_duration_return_two(self):
         result = self.run_cli("examples/missing.srt", "--duration", "00:00:08,000")

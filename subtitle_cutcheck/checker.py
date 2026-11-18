@@ -38,17 +38,20 @@ class Report:
     duration_ms: int
     issues: list[Issue]
     end_margin_ms: int = 0
+    min_duration_ms: int = 0
 
     @property
     def passed(self):
         return not self.issues
 
 
-def check(text, duration_ms, end_margin_ms=0):
+def check(text, duration_ms, end_margin_ms=0, min_duration_ms=0):
     if type(duration_ms) is not int or duration_ms <= 0:
         raise ValueError("duration_ms must be a positive integer")
     if type(end_margin_ms) is not int or not 0 <= end_margin_ms <= duration_ms:
         raise ValueError("end_margin_ms must be an integer between zero and video duration")
+    if type(min_duration_ms) is not int or min_duration_ms < 0:
+        raise ValueError("min_duration_ms must be a nonnegative integer")
     blocks = []
     pending = []
     for line, content in enumerate(text.removeprefix("\ufeff").splitlines(), 1):
@@ -97,6 +100,9 @@ def check(text, duration_ms, end_margin_ms=0):
             continue
         cue = Cue(number, line, start, end)
         cues.append(cue)
+        if end - start < min_duration_ms:
+            issues.append(Issue("too_short", line, number,
+                                f"displayed for {end - start} ms; required {min_duration_ms} ms"))
         if previous_start is not None and start < previous_start:
             issues.append(Issue("out_of_order", line, number, "start precedes the previous cue's start"))
         previous_start = start
@@ -118,4 +124,4 @@ def check(text, duration_ms, end_margin_ms=0):
         if furthest is None or cue.end > furthest.end:
             furthest = cue
     issues.sort(key=lambda x: (x.line, x.code))
-    return Report(len(blocks), len(cues), duration_ms, issues, end_margin_ms)
+    return Report(len(blocks), len(cues), duration_ms, issues, end_margin_ms, min_duration_ms)

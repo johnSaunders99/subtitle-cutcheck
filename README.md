@@ -41,6 +41,16 @@ python -m subtitle_cutcheck examples/valid.srt --duration 00:00:08,000 --end-mar
 
 驗證以提前 199、200、201 ms 的合成字幕，確認 200 ms 門檻分別失敗、通過、通過，另以 CLI 檢查錯誤參數及既有片尾相等行為。
 
+## 攔住一閃即逝的字幕
+
+```sh
+python -m subtitle_cutcheck examples/brief.srt --duration 00:00:02,000 --min-duration-ms 500 --json
+```
+
+此例顯示 499 ms，回報 `too_short`、退出 1。`--min-duration-ms` 接受非負整數毫秒；剛好等於門檻有效，預設 0 不新增限制。選擇這項改進，是為了在發布前找出短到容易漏看的 cue，而不是自動延長字幕、製造新重疊。JSON 記錄 `min_duration_ms`；無效／倒置區間仍先回報 `invalid_range`，其他 cue 可同時回報過短、重疊及片尾問題。這是使用者選定的顯示時間下限，不按字數推測閱讀速度。
+
+測試以 499／500／501 ms 驗證 500 ms 門檻，也驗證預設不限制、原有片尾規則及 CLI 參數失敗。
+
 ## 下一個可驗證的改進
 
-加入可選的最短顯示時間，以 499／500／501 ms 的合成字幕驗證 500 ms 門檻；未指定時不新增限制。
+加入可選的 cue 間最短空白時間，以 99／100／101 ms 驗證 100 ms 門檻；保留預設可首尾相接的行為。
