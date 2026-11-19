@@ -27,10 +27,13 @@ def main(argv=None):
                         help="required gap before video end, in integer milliseconds (default: 0)")
     parser.add_argument("--min-duration-ms", type=int, default=0, metavar="MS",
                         help="minimum cue display time, in integer milliseconds (default: 0)")
+    parser.add_argument("--min-gap-ms", type=int, default=0, metavar="MS",
+                        help="minimum blank gap between cues, in integer milliseconds (default: 0)")
     args = parser.parse_args(argv)
     try:
         report = check(args.subtitle.read_text(encoding="utf-8-sig"), args.duration,
-                       args.end_margin_ms, args.min_duration_ms)
+                       end_margin_ms=args.end_margin_ms, min_duration_ms=args.min_duration_ms,
+                       min_gap_ms=args.min_gap_ms)
     except (OSError, UnicodeError, ValueError) as error:
         print(f"subtitle-cutcheck: {error}", file=sys.stderr)
         return 2

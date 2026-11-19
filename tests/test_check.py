@@ -118,6 +118,33 @@ class Timing(unittest.TestCase):
         self.assertEqual({x.code for x in report.issues if x.cue == 2},
                          {"too_short", "overlap", "insufficient_end_margin"})
 
+    def test_gap_99_100_101_milliseconds(self):
+        for gap, passed in ((99, False), (100, True), (101, True)):
+            with self.subTest(gap=gap):
+                text = cue(1, "00:00:00,000", "00:00:01,000") + "\n" + cue(2, f"00:00:01,{gap:03d}", "00:00:02,000")
+                report = check(text, 3000, min_gap_ms=100)
+                self.assertEqual(report.passed, passed)
+                if not passed:
+                    self.assertEqual((report.issues[0].code, report.issues[0].related_cue), ("gap_too_short", 1))
+
+    def test_gap_default_touching_and_overlap_are_distinct(self):
+        text = cue(1, "00:00:00,000", "00:00:01,000") + "\n" + cue(2, "00:00:01,000", "00:00:02,000")
+        self.assertTrue(check(text, 3000).passed)
+        self.assertEqual(check(text, 3000, min_gap_ms=1).issues[0].code, "gap_too_short")
+        text = cue(1, "00:00:00,000", "00:00:03,000") + "\n" + cue(2, "00:00:01,000", "00:00:02,000")
+        self.assertEqual([x.code for x in check(text, 4000, min_gap_ms=100).issues], ["overlap"])
+        for gap in (-1, 0.5, True):
+            with self.subTest(gap=gap), self.assertRaises(ValueError):
+                check(text, 4000, min_gap_ms=gap)
+
+    def test_gap_uses_furthest_prior_end_not_previous_nested_cue(self):
+        text = "\n".join((cue(1, "00:00:00,000", "00:00:03,000"),
+                           cue(2, "00:00:01,000", "00:00:02,000"),
+                           cue(3, "00:00:03,099", "00:00:04,000")))
+        report = check(text, 5000, min_gap_ms=100)
+        self.assertEqual([(x.cue, x.code, x.related_cue) for x in report.issues],
+                         [(2, "overlap", 1), (3, "gap_too_short", 1)])
+
 
 class CLI(unittest.TestCase):
     def run_cli(self, *args):
@@ -167,6 +194,15 @@ class CLI(unittest.TestCase):
             with self.subTest(value=value):
                 self.assertEqual(self.run_cli("examples/brief.srt", "--duration", "00:00:02,000",
                                               "--min-duration-ms", value).returncode, 2)
+
+    def test_gap_cli_and_invalid_parameter(self):
+        result = self.run_cli("examples/short-gap.srt", "--duration", "00:00:03,000", "--min-gap-ms", "100", "--json")
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertEqual(json.loads(result.stdout)["min_gap_ms"], 100)
+        self.assertEqual(json.loads(result.stdout)["issues"][0]["code"], "gap_too_short")
+        for value in ("-1", "1.5"):
+            with self.subTest(value=value):
+                self.assertEqual(self.run_cli("examples/short-gap.srt", "--duration", "00:00:03,000", "--min-gap-ms", value).returncode, 2)
 
     def test_missing_file_bad_encoding_and_bad_duration_return_two(self):
         result = self.run_cli("examples/missing.srt", "--duration", "00:00:08,000")

@@ -39,19 +39,22 @@ class Report:
     issues: list[Issue]
     end_margin_ms: int = 0
     min_duration_ms: int = 0
+    min_gap_ms: int = 0
 
     @property
     def passed(self):
         return not self.issues
 
 
-def check(text, duration_ms, end_margin_ms=0, min_duration_ms=0):
+def check(text, duration_ms, end_margin_ms=0, min_duration_ms=0, min_gap_ms=0):
     if type(duration_ms) is not int or duration_ms <= 0:
         raise ValueError("duration_ms must be a positive integer")
     if type(end_margin_ms) is not int or not 0 <= end_margin_ms <= duration_ms:
         raise ValueError("end_margin_ms must be an integer between zero and video duration")
     if type(min_duration_ms) is not int or min_duration_ms < 0:
         raise ValueError("min_duration_ms must be a nonnegative integer")
+    if type(min_gap_ms) is not int or min_gap_ms < 0:
+        raise ValueError("min_gap_ms must be a nonnegative integer")
     blocks = []
     pending = []
     for line, content in enumerate(text.removeprefix("\ufeff").splitlines(), 1):
@@ -121,7 +124,11 @@ def check(text, duration_ms, end_margin_ms=0, min_duration_ms=0):
             issues.append(Issue("overlap", cue.line, cue.number,
                                 f"overlaps cue {furthest.number} (line {furthest.line})",
                                 related_cue=furthest.number))
+        elif furthest is not None and cue.start - furthest.end < min_gap_ms:
+            issues.append(Issue("gap_too_short", cue.line, cue.number,
+                                f"only {cue.start - furthest.end} ms after cue {furthest.number}; required {min_gap_ms} ms",
+                                related_cue=furthest.number))
         if furthest is None or cue.end > furthest.end:
             furthest = cue
     issues.sort(key=lambda x: (x.line, x.code))
-    return Report(len(blocks), len(cues), duration_ms, issues, end_margin_ms, min_duration_ms)
+    return Report(len(blocks), len(cues), duration_ms, issues, end_margin_ms, min_duration_ms, min_gap_ms)
