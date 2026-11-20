@@ -61,6 +61,14 @@ python -m subtitle_cutcheck examples/short-gap.srt --duration 00:00:03,000 --min
 
 空白由目前 cue 開始與之前最晚的結束時間比較，避免巢狀字幕導致誤判。以 99／100／101 ms、首尾相接、巢狀重疊及 CLI 參數驗證規則。
 
+## 檢查字幕單行是否過長
+
+```sh
+python -m subtitle_cutcheck examples/line-length.srt --duration 00:00:03,000 --max-line-chars 42 --json
+```
+
+這個範例有 41、42 和 43 字元的三行文字，只有第 5 行超限（`line_too_long`，退出 1）。上限預設為 0（不檢查）。逐行計算來源文字的 Unicode code point，包含空格和標記；不計 cue 編號與時碼，不推算播放器寬度或視覺字形數，也不自動換行。
+
 ## 下一個可驗證的改進
 
-加入可選最大單行字數檢查，以 41／42／43 字驗證 42 字門檻，保留預設不限制及多行字幕的既有規則。
+加入可選的每個 cue 最大文字行數，以二行通過、三行失敗驗證上限為 2 的行為，並保持預設不限制。

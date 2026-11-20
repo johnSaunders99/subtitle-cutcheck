@@ -29,16 +29,21 @@ def main(argv=None):
                         help="minimum cue display time, in integer milliseconds (default: 0)")
     parser.add_argument("--min-gap-ms", type=int, default=0, metavar="MS",
                         help="minimum blank gap between cues, in integer milliseconds (default: 0)")
+    parser.add_argument("--max-line-chars", type=int, default=0, metavar="N",
+                        help="maximum Unicode code points per subtitle text line (default: unlimited)")
     args = parser.parse_args(argv)
     try:
         report = check(args.subtitle.read_text(encoding="utf-8-sig"), args.duration,
                        end_margin_ms=args.end_margin_ms, min_duration_ms=args.min_duration_ms,
-                       min_gap_ms=args.min_gap_ms)
+                       min_gap_ms=args.min_gap_ms, max_line_chars=args.max_line_chars)
     except (OSError, UnicodeError, ValueError) as error:
         print(f"subtitle-cutcheck: {error}", file=sys.stderr)
         return 2
     if args.json:
-        print(json.dumps({**asdict(report), "passed": report.passed}, ensure_ascii=True))
+        payload = {**asdict(report), "passed": report.passed}
+        if args.max_line_chars:
+            payload["max_line_chars"] = args.max_line_chars
+        print(json.dumps(payload, ensure_ascii=True))
     else:
         for issue in report.issues:
             cue = f"cue {issue.cue}" if issue.cue is not None else "document"

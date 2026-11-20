@@ -146,10 +146,40 @@ class Timing(unittest.TestCase):
                          [(2, "overlap", 1), (3, "gap_too_short", 1)])
 
 
+    def test_line_length_counts_unicode_source_text_only(self):
+        text = cue(1, "00:00:00,000", "00:00:02,000",
+                   "\u4e2d\U0001f642 \ne\u0301\n<i>x</i>")
+        report = check(text, 3000, max_line_chars=2)
+        self.assertEqual([(i.line, i.code) for i in report.issues],
+                         [(3, "line_too_long"), (5, "line_too_long")])
+        self.assertTrue(check(text, 3000).passed)
+        with self.assertRaisesRegex(ValueError, "nonnegative integer"):
+            check(text, 3000, max_line_chars=True)
+
+
 class CLI(unittest.TestCase):
     def run_cli(self, *args):
         return subprocess.run([sys.executable, "-m", "subtitle_cutcheck", *map(str, args)],
                               cwd=ROOT, capture_output=True, text=True)
+
+    def test_line_length_cli_boundary_and_no_rewrite(self):
+        file = ROOT / "examples/line-length.srt"
+        original = file.read_bytes()
+        args = (file, "--duration", "00:00:03,000", "--json")
+        result = self.run_cli(*args, "--max-line-chars", "42")
+        self.assertEqual(result.returncode, 1, result.stderr)
+        report = json.loads(result.stdout)
+        self.assertEqual(report["max_line_chars"], 42)
+        self.assertEqual([(i["cue"], i["line"], i["code"]) for i in report["issues"]],
+                         [(1, 5, "line_too_long")])
+        self.assertIn("43 characters", report["issues"][0]["message"])
+        default = self.run_cli(*args)
+        self.assertEqual(default.returncode, 0, default.stderr)
+        self.assertNotIn("max_line_chars", json.loads(default.stdout))
+        self.assertEqual(file.read_bytes(), original)
+        for bad in ("-1", "1.5"):
+            with self.subTest(bad=bad):
+                self.assertEqual(self.run_cli(*args, "--max-line-chars", bad).returncode, 2)
 
     def test_both_examples_and_json_exit_codes(self):
         for file, exit_code, issue_count in [("valid.srt", 0, 0), ("broken.srt", 1, 3)]:
