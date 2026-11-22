@@ -46,7 +46,8 @@ class Report:
         return not self.issues
 
 
-def check(text, duration_ms, end_margin_ms=0, min_duration_ms=0, min_gap_ms=0, *, max_line_chars=0):
+def check(text, duration_ms, end_margin_ms=0, min_duration_ms=0, min_gap_ms=0, *,
+          max_line_chars=0, max_cue_lines=0):
     if type(duration_ms) is not int or duration_ms <= 0:
         raise ValueError("duration_ms must be a positive integer")
     if type(end_margin_ms) is not int or not 0 <= end_margin_ms <= duration_ms:
@@ -57,6 +58,8 @@ def check(text, duration_ms, end_margin_ms=0, min_duration_ms=0, min_gap_ms=0, *
         raise ValueError("min_gap_ms must be a nonnegative integer")
     if type(max_line_chars) is not int or max_line_chars < 0:
         raise ValueError("max_line_chars must be a nonnegative integer")
+    if type(max_cue_lines) is not int or max_cue_lines < 0:
+        raise ValueError("max_cue_lines must be a nonnegative integer")
     blocks = []
     pending = []
     for line, content in enumerate(text.removeprefix("\ufeff").splitlines(), 1):
@@ -93,10 +96,14 @@ def check(text, duration_ms, end_margin_ms=0, min_duration_ms=0, min_gap_ms=0, *
         except ValueError as error:
             issues.append(Issue("invalid_timecode", line, number, str(error)))
             continue
-        if len(block) < 3:
+        text_lines = block[2:]
+        if not text_lines:
             issues.append(Issue("empty_text", line, number, "cue has no subtitle text"))
+        if max_cue_lines and len(text_lines) > max_cue_lines:
+            issues.append(Issue("too_many_cue_lines", text_lines[max_cue_lines][0], number,
+                                f"cue has {len(text_lines)} text lines; maximum is {max_cue_lines}"))
         if max_line_chars:
-            for text_line, content in block[2:]:
+            for text_line, content in text_lines:
                 length = len(content)
                 if length > max_line_chars:
                     issues.append(Issue("line_too_long", text_line, number,

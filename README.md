@@ -69,6 +69,14 @@ python -m subtitle_cutcheck examples/line-length.srt --duration 00:00:03,000 --m
 
 這個範例有 41、42 和 43 字元的三行文字，只有第 5 行超限（`line_too_long`，退出 1）。上限預設為 0（不檢查）。逐行計算來源文字的 Unicode code point，包含空格和標記；不計 cue 編號與時碼，不推算播放器寬度或視覺字形數，也不自動換行。
 
+## 檢查同一個 cue 的文字行數
+
+```sh
+python -m subtitle_cutcheck examples/cue-lines.srt --duration 00:00:03,000 --max-cue-lines 2 --json
+```
+
+第一個 cue 有兩行，通過；第二個有三行，在第一個超限的文字行（第 10 行）回報一次 `too_many_cue_lines`，退出 1。只計來源字幕的文字行，不計 cue 編號、時碼或分隔空行；不推算播放器自動換行。預設 0 不檢查，可和每行字元上限一起使用。
+
 ## 下一個可驗證的改進
 
-加入可選的每個 cue 最大文字行數，以二行通過、三行失敗驗證上限為 2 的行為，並保持預設不限制。
+加入可選閱讀速度上限，以相同字幕長度分別搭配達標及不足的顯示時間，驗證每秒字元數門檻。

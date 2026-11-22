@@ -157,6 +157,16 @@ class Timing(unittest.TestCase):
             check(text, 3000, max_line_chars=True)
 
 
+    def test_cue_line_limit_is_independent_of_single_line_limit(self):
+        text = cue(1, "00:00:00,000", "00:00:02,000", "1234\nok\nok\nok")
+        result = check(text, 3000, max_line_chars=3, max_cue_lines=2)
+        self.assertEqual([(i.line, i.code) for i in result.issues],
+                         [(3, "line_too_long"), (5, "too_many_cue_lines")])
+        self.assertIn("4 text lines", result.issues[-1].message)
+        with self.assertRaisesRegex(ValueError, "nonnegative integer"):
+            check(text, 3000, max_cue_lines=True)
+
+
 class CLI(unittest.TestCase):
     def run_cli(self, *args):
         return subprocess.run([sys.executable, "-m", "subtitle_cutcheck", *map(str, args)],
@@ -180,6 +190,25 @@ class CLI(unittest.TestCase):
         for bad in ("-1", "1.5"):
             with self.subTest(bad=bad):
                 self.assertEqual(self.run_cli(*args, "--max-line-chars", bad).returncode, 2)
+
+    def test_cue_line_limit_ignores_index_timing_separator_and_is_opt_in(self):
+        file = ROOT / "examples/cue-lines.srt"
+        original = file.read_bytes()
+        args = (file, "--duration", "00:00:03,000", "--json")
+        limited = self.run_cli(*args, "--max-cue-lines", "2")
+        self.assertEqual(limited.returncode, 1, limited.stderr)
+        report = json.loads(limited.stdout)
+        self.assertEqual(report["max_cue_lines"], 2)
+        self.assertEqual([(i["cue"], i["line"], i["code"]) for i in report["issues"]],
+                         [(2, 10, "too_many_cue_lines")])
+        self.assertEqual(self.run_cli(*args, "--max-cue-lines", "3").returncode, 0)
+        default = self.run_cli(*args)
+        self.assertEqual(default.returncode, 0, default.stderr)
+        self.assertNotIn("max_cue_lines", json.loads(default.stdout))
+        self.assertEqual(file.read_bytes(), original)
+        for bad in ("-1", "1.5"):
+            with self.subTest(bad=bad):
+                self.assertEqual(self.run_cli(*args, "--max-cue-lines", bad).returncode, 2)
 
     def test_both_examples_and_json_exit_codes(self):
         for file, exit_code, issue_count in [("valid.srt", 0, 0), ("broken.srt", 1, 3)]:
