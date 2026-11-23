@@ -167,6 +167,19 @@ class Timing(unittest.TestCase):
             check(text, 3000, max_cue_lines=True)
 
 
+    def test_reading_speed_counts_source_text_not_line_breaks_or_timing(self):
+        text = "\u5b57 \u5165\n<em>x</em>"
+        valid = cue(1, "00:00:00,000", "00:00:01,000", text)
+        self.assertTrue(check(valid, 2000, max_cps=13).passed)
+        issue, = check(valid, 2000, max_cps=12).issues
+        self.assertEqual((issue.code, issue.line), ("reading_speed_exceeded", 2))
+        self.assertIn("13 characters", issue.message)
+        invalid = cue(1, "00:00:00,000", "00:00:00,000", text)
+        self.assertEqual([i.code for i in check(invalid, 2000, max_cps=12).issues], ["invalid_range"])
+        with self.assertRaisesRegex(ValueError, "nonnegative integer"):
+            check(valid, 2000, max_cps=True)
+
+
 class CLI(unittest.TestCase):
     def run_cli(self, *args):
         return subprocess.run([sys.executable, "-m", "subtitle_cutcheck", *map(str, args)],
@@ -209,6 +222,26 @@ class CLI(unittest.TestCase):
         for bad in ("-1", "1.5"):
             with self.subTest(bad=bad):
                 self.assertEqual(self.run_cli(*args, "--max-cue-lines", bad).returncode, 2)
+
+    def test_reading_speed_cli_boundary_and_opt_in(self):
+        file = ROOT / "examples/reading-speed.srt"
+        original = file.read_bytes()
+        args = (file, "--duration", "00:00:04,000", "--json")
+        limited = self.run_cli(*args, "--max-cps", "20")
+        self.assertEqual(limited.returncode, 1, limited.stderr)
+        report = json.loads(limited.stdout)
+        self.assertEqual(report["max_cps"], 20)
+        self.assertEqual([(i["cue"], i["line"], i["code"]) for i in report["issues"]],
+                         [(3, 11, "reading_speed_exceeded")])
+        self.assertIn("20 characters in 999 ms", report["issues"][0]["message"])
+        self.assertEqual(self.run_cli(*args, "--max-cps", "21").returncode, 0)
+        default = self.run_cli(*args)
+        self.assertEqual(default.returncode, 0, default.stderr)
+        self.assertNotIn("max_cps", json.loads(default.stdout))
+        self.assertEqual(file.read_bytes(), original)
+        for bad in ("-1", "1.5"):
+            with self.subTest(bad=bad):
+                self.assertEqual(self.run_cli(*args, "--max-cps", bad).returncode, 2)
 
     def test_both_examples_and_json_exit_codes(self):
         for file, exit_code, issue_count in [("valid.srt", 0, 0), ("broken.srt", 1, 3)]:

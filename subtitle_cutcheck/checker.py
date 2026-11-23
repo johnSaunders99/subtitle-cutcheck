@@ -47,7 +47,7 @@ class Report:
 
 
 def check(text, duration_ms, end_margin_ms=0, min_duration_ms=0, min_gap_ms=0, *,
-          max_line_chars=0, max_cue_lines=0):
+          max_line_chars=0, max_cue_lines=0, max_cps=0):
     if type(duration_ms) is not int or duration_ms <= 0:
         raise ValueError("duration_ms must be a positive integer")
     if type(end_margin_ms) is not int or not 0 <= end_margin_ms <= duration_ms:
@@ -60,6 +60,8 @@ def check(text, duration_ms, end_margin_ms=0, min_duration_ms=0, min_gap_ms=0, *
         raise ValueError("max_line_chars must be a nonnegative integer")
     if type(max_cue_lines) is not int or max_cue_lines < 0:
         raise ValueError("max_cue_lines must be a nonnegative integer")
+    if type(max_cps) is not int or max_cps < 0:
+        raise ValueError("max_cps must be a nonnegative integer")
     blocks = []
     pending = []
     for line, content in enumerate(text.removeprefix("\ufeff").splitlines(), 1):
@@ -116,11 +118,17 @@ def check(text, duration_ms, end_margin_ms=0, min_duration_ms=0, min_gap_ms=0, *
         if start >= end:
             issues.append(Issue("invalid_range", line, number, "start must be earlier than end"))
             continue
+        elapsed = end - start
+        if max_cps:
+            characters = sum(len(content) for _, content in text_lines)
+            if characters * 1000 > max_cps * elapsed:
+                issues.append(Issue("reading_speed_exceeded", line, number,
+                                    f"{characters} characters in {elapsed} ms exceeds {max_cps} characters/s"))
         cue = Cue(number, line, start, end)
         cues.append(cue)
-        if end - start < min_duration_ms:
+        if elapsed < min_duration_ms:
             issues.append(Issue("too_short", line, number,
-                                f"displayed for {end - start} ms; required {min_duration_ms} ms"))
+                                f"displayed for {elapsed} ms; required {min_duration_ms} ms"))
         if previous_start is not None and start < previous_start:
             issues.append(Issue("out_of_order", line, number, "start precedes the previous cue's start"))
         previous_start = start

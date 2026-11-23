@@ -33,12 +33,14 @@ def main(argv=None):
                         help="maximum Unicode code points per subtitle text line (default: unlimited)")
     parser.add_argument("--max-cue-lines", type=int, default=0, metavar="N",
                         help="maximum number of text lines per cue (default: unlimited)")
+    parser.add_argument("--max-cps", type=int, default=0, metavar="N",
+                        help="maximum number of source text code points per second (default: unlimited)")
     args = parser.parse_args(argv)
     try:
         report = check(args.subtitle.read_text(encoding="utf-8-sig"), args.duration,
                        end_margin_ms=args.end_margin_ms, min_duration_ms=args.min_duration_ms,
                        min_gap_ms=args.min_gap_ms, max_line_chars=args.max_line_chars,
-                       max_cue_lines=args.max_cue_lines)
+                       max_cue_lines=args.max_cue_lines, max_cps=args.max_cps)
     except (OSError, UnicodeError, ValueError) as error:
         print(f"subtitle-cutcheck: {error}", file=sys.stderr)
         return 2
@@ -48,6 +50,8 @@ def main(argv=None):
             payload["max_line_chars"] = args.max_line_chars
         if args.max_cue_lines:
             payload["max_cue_lines"] = args.max_cue_lines
+        if args.max_cps:
+            payload["max_cps"] = args.max_cps
         print(json.dumps(payload, ensure_ascii=True))
     else:
         for issue in report.issues:
