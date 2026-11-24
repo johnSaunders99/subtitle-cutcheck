@@ -180,6 +180,20 @@ class Timing(unittest.TestCase):
             check(valid, 2000, max_cps=True)
 
 
+    def test_reading_speed_ignores_only_selected_tags_not_line_length(self):
+        for text in ("<B><i><u>x</u></i></b>", "<i>x\n</i>"):
+            with self.subTest(text=text):
+                plain = cue(1, "00:00:00,000", "00:00:01,000", text)
+                self.assertTrue(check(plain, 1000, max_cps=1, cps_ignore_style_tags=True).passed)
+                issues = check(plain, 1000, max_cps=1, max_line_chars=1, cps_ignore_style_tags=True).issues
+                self.assertTrue(issues)
+                self.assertEqual({i.code for i in issues}, {"line_too_long"})
+        literal = cue(1, "00:00:00,000", "00:00:01,000", "<x>Z</x> <i q> <I")
+        result = check(literal, 1000, max_cps=1, cps_ignore_style_tags=True)
+        issue, = result.issues
+        self.assertIn("17 characters", issue.message)
+
+
 class CLI(unittest.TestCase):
     def run_cli(self, *args):
         return subprocess.run([sys.executable, "-m", "subtitle_cutcheck", *map(str, args)],
@@ -242,6 +256,27 @@ class CLI(unittest.TestCase):
         for bad in ("-1", "1.5"):
             with self.subTest(bad=bad):
                 self.assertEqual(self.run_cli(*args, "--max-cps", bad).returncode, 2)
+
+    def test_styled_reading_speed_is_opt_in_and_keeps_real_violations(self):
+        file = ROOT / "examples/reading-speed-styled.srt"
+        original = file.read_bytes()
+        args = (file, "--duration", "00:00:03,000", "--json")
+        default = self.run_cli(*args, "--max-cps", "7")
+        self.assertEqual(default.returncode, 1, default.stderr)
+        report = json.loads(default.stdout)
+        self.assertNotIn("cps_ignore_style_tags", report)
+        self.assertEqual([i["cue"] for i in report["issues"]], [2, 3])
+        ignored = self.run_cli(*args, "--max-cps", "7", "--cps-ignore-style-tags")
+        self.assertEqual(ignored.returncode, 1, ignored.stderr)
+        report = json.loads(ignored.stdout)
+        self.assertIs(report["cps_ignore_style_tags"], True)
+        issue, = report["issues"]
+        self.assertEqual((issue["cue"], issue["line"], issue["code"]), (3, 10, "reading_speed_exceeded"))
+        self.assertIn("7 characters in 750 ms", issue["message"])
+        bad = self.run_cli(*args, "--cps-ignore-style-tags")
+        self.assertEqual(bad.returncode, 2)
+        self.assertIn("requires a positive max_cps", bad.stderr)
+        self.assertEqual(file.read_bytes(), original)
 
     def test_both_examples_and_json_exit_codes(self):
         for file, exit_code, issue_count in [("valid.srt", 0, 0), ("broken.srt", 1, 3)]:

@@ -87,6 +87,14 @@ python -m subtitle_cutcheck examples/reading-speed.srt --duration 00:00:04,000 -
 
 字數加總各行來源文字的 Unicode code point，包含空格與標記，不計換行、編號或時碼。這是可自訂的發布門檻，不是播放器的視覺字數或通用的閱讀速度標準；工具不改寫字幕。
 
+### 讀速可略過簡單樣式標記
+
+```sh
+python -m subtitle_cutcheck examples/reading-speed-styled.srt --duration 00:00:03,000 --max-cps 7 --cps-ignore-style-tags --json
+```
+
+三句都顯示 `Read me`。不加選項時，第 2、3 句因標記也算字元而超限；加上後，顯示 1 秒的兩句通過，只有顯示 750 ms 的第 3 句仍超過 7 字元／秒。選項要求正值 `--max-cps`，只略過 `<b>`、`<i>`、`<u>` 及相應結束標記（不分 ASCII 大小寫）。有屬性、空白或其他名稱的標記仍算字元；這不是播放器渲染或 HTML 解析。單行上限仍以原始字數判斷，字幕檔不改寫。
+
 ## 下一個可驗證的改進
 
-評估讓閱讀速度選擇忽略常見的 SRT 樣式標記；用一組有標記／無標記的等長可見文字驗證，保留預設的來源字數規則。
+讓報告可列出讀速最高的字幕，即使尚未超標；以不同時長、相同讀速的 cue 驗證排名與行號。
