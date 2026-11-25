@@ -36,19 +36,26 @@ def main(argv=None):
     parser.add_argument("--max-cps", type=int, default=0, metavar="N",
                         help="maximum number of source text code points per second (default: unlimited)")
     parser.add_argument("--cps-ignore-style-tags", action="store_true",
-                        help="ignore exact b, i and u style tags for --max-cps only")
+                        help="ignore exact b, i and u style tags when measuring reading speed")
+    parser.add_argument("--top-cps", type=int, default=0, metavar="N",
+                        help="report up to N cues by reading speed (default: off)")
     args = parser.parse_args(argv)
     try:
         report = check(args.subtitle.read_text(encoding="utf-8-sig"), args.duration,
                        end_margin_ms=args.end_margin_ms, min_duration_ms=args.min_duration_ms,
                        min_gap_ms=args.min_gap_ms, max_line_chars=args.max_line_chars,
                        max_cue_lines=args.max_cue_lines, max_cps=args.max_cps,
-                       cps_ignore_style_tags=args.cps_ignore_style_tags)
+                       cps_ignore_style_tags=args.cps_ignore_style_tags, top_cps=args.top_cps)
     except (OSError, UnicodeError, ValueError) as error:
         print(f"subtitle-cutcheck: {error}", file=sys.stderr)
         return 2
     if args.json:
         payload = {**asdict(report), "passed": report.passed}
+        ranked = payload.pop("top_cps")
+        if args.top_cps:
+            for entry, speed in zip(ranked, report.top_cps):
+                entry["cps"] = round(float(speed.rate), 3)
+            payload["top_cps"] = ranked
         if args.max_line_chars:
             payload["max_line_chars"] = args.max_line_chars
         if args.max_cue_lines:
@@ -62,6 +69,9 @@ def main(argv=None):
         for issue in report.issues:
             cue = f"cue {issue.cue}" if issue.cue is not None else "document"
             print(f"line {issue.line} | {cue} | {issue.code}: {issue.message}")
+        for speed in report.top_cps:
+            print(f"top_cps | line {speed.line} | cue {speed.cue} | {float(speed.rate):.3f} characters/s "
+                  f"({speed.characters} characters in {speed.duration_ms} ms)")
         print(f"{report.cues} cues | {report.timed_cues} valid intervals | "
               f"{len(report.issues)} issues | {'passed' if report.passed else 'failed'}")
     return 0 if report.passed else 1

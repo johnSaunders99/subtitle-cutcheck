@@ -1,6 +1,8 @@
 """Pure SRT timing checks. Intervals are half-open: touching cues are valid."""
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from fractions import Fraction
+from heapq import nsmallest
 
 TIMECODE = re.compile(r"([0-9]{2,}):([0-5][0-9]):([0-5][0-9]),([0-9]{3})")
 TIMING = re.compile(r"\s*(\S+)\s+-->\s+(\S+)\s*")
@@ -33,6 +35,18 @@ class Cue:
 
 
 @dataclass
+class ReadingSpeed:
+    cue: int
+    line: int
+    characters: int
+    duration_ms: int
+
+    @property
+    def rate(self):
+        return Fraction(self.characters * 1000, self.duration_ms)
+
+
+@dataclass
 class Report:
     cues: int
     timed_cues: int
@@ -41,6 +55,7 @@ class Report:
     end_margin_ms: int = 0
     min_duration_ms: int = 0
     min_gap_ms: int = 0
+    top_cps: list[ReadingSpeed] = field(default_factory=list)
 
     @property
     def passed(self):
@@ -48,7 +63,7 @@ class Report:
 
 
 def check(text, duration_ms, end_margin_ms=0, min_duration_ms=0, min_gap_ms=0, *,
-          max_line_chars=0, max_cue_lines=0, max_cps=0, cps_ignore_style_tags=False):
+          max_line_chars=0, max_cue_lines=0, max_cps=0, cps_ignore_style_tags=False, top_cps=0):
     if type(duration_ms) is not int or duration_ms <= 0:
         raise ValueError("duration_ms must be a positive integer")
     if type(end_margin_ms) is not int or not 0 <= end_margin_ms <= duration_ms:
@@ -63,8 +78,10 @@ def check(text, duration_ms, end_margin_ms=0, min_duration_ms=0, min_gap_ms=0, *
         raise ValueError("max_cue_lines must be a nonnegative integer")
     if type(max_cps) is not int or max_cps < 0:
         raise ValueError("max_cps must be a nonnegative integer")
-    if cps_ignore_style_tags and not max_cps:
-        raise ValueError("cps_ignore_style_tags requires a positive max_cps")
+    if type(top_cps) is not int or top_cps < 0:
+        raise ValueError("top_cps must be a nonnegative integer")
+    if cps_ignore_style_tags and not (max_cps or top_cps):
+        raise ValueError("cps_ignore_style_tags requires a positive max_cps or top_cps")
     blocks = []
     pending = []
     for line, content in enumerate(text.removeprefix("\ufeff").splitlines(), 1):
@@ -78,6 +95,7 @@ def check(text, duration_ms, end_margin_ms=0, min_duration_ms=0, min_gap_ms=0, *
 
     issues = []
     cues = []
+    reading_speeds = []
     seen = set()
     previous_start = None
     if not blocks:
@@ -122,10 +140,12 @@ def check(text, duration_ms, end_margin_ms=0, min_duration_ms=0, min_gap_ms=0, *
             issues.append(Issue("invalid_range", line, number, "start must be earlier than end"))
             continue
         elapsed = end - start
-        if max_cps:
+        if (max_cps or top_cps) and text_lines:
             characters = sum(len(CPS_STYLE_TAG.sub("", content) if cps_ignore_style_tags else content)
                              for _, content in text_lines)
-            if characters * 1000 > max_cps * elapsed:
+            if top_cps:
+                reading_speeds.append(ReadingSpeed(number, line, characters, elapsed))
+            if max_cps and characters * 1000 > max_cps * elapsed:
                 issues.append(Issue("reading_speed_exceeded", line, number,
                                     f"{characters} characters in {elapsed} ms exceeds {max_cps} characters/s"))
         cue = Cue(number, line, start, end)
@@ -158,4 +178,5 @@ def check(text, duration_ms, end_margin_ms=0, min_duration_ms=0, min_gap_ms=0, *
         if furthest is None or cue.end > furthest.end:
             furthest = cue
     issues.sort(key=lambda x: (x.line, x.code))
-    return Report(len(blocks), len(cues), duration_ms, issues, end_margin_ms, min_duration_ms, min_gap_ms)
+    ranked = nsmallest(top_cps, reading_speeds, key=lambda x: (-x.rate, x.line))
+    return Report(len(blocks), len(cues), duration_ms, issues, end_margin_ms, min_duration_ms, min_gap_ms, ranked)

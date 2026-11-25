@@ -93,8 +93,16 @@ python -m subtitle_cutcheck examples/reading-speed.srt --duration 00:00:04,000 -
 python -m subtitle_cutcheck examples/reading-speed-styled.srt --duration 00:00:03,000 --max-cps 7 --cps-ignore-style-tags --json
 ```
 
-三句都顯示 `Read me`。不加選項時，第 2、3 句因標記也算字元而超限；加上後，顯示 1 秒的兩句通過，只有顯示 750 ms 的第 3 句仍超過 7 字元／秒。選項要求正值 `--max-cps`，只略過 `<b>`、`<i>`、`<u>` 及相應結束標記（不分 ASCII 大小寫）。有屬性、空白或其他名稱的標記仍算字元；這不是播放器渲染或 HTML 解析。單行上限仍以原始字數判斷，字幕檔不改寫。
+三句都顯示 `Read me`。不加選項時，第 2、3 句因標記也算字元而超限；加上後，顯示 1 秒的兩句通過，只有顯示 750 ms 的第 3 句仍超過 7 字元／秒。選項要求正值 `--max-cps` 或 `--top-cps`，只略過 `<b>`、`<i>`、`<u>` 及相應結束標記（不分 ASCII 大小寫）。有屬性、空白或其他名稱的標記仍算字元；這不是播放器渲染或 HTML 解析。單行上限仍以原始字數判斷，字幕檔不改寫。
+
+### 先找出讀速最高的字幕
+
+```sh
+python -m subtitle_cutcheck examples/cps-ranking.srt --duration 00:00:04,000 --top-cps 3 --cps-ignore-style-tags --json
+```
+
+`--top-cps N` 列出最多 N 句有文字和有效時段的字幕，不改變通過判定；預設 0 不輸出排行。範例的順序是第 3 句（16 字元／秒）、第 1、2 句（同為 10 字元／秒，按來源行排序）。排行用未四捨五入的讀速比較；報告同時提供時碼行、字數和毫秒數，顯示讀速最多三位小數。
 
 ## 下一個可驗證的改進
 
-讓報告可列出讀速最高的字幕，即使尚未超標；以不同時長、相同讀速的 cue 驗證排名與行號。
+為讀速超標的句子列出達標所需的最低毫秒數；用不能整除的字數驗證向上取整，只提示，不調整時碼。

@@ -278,6 +278,35 @@ class CLI(unittest.TestCase):
         self.assertIn("requires a positive max_cps", bad.stderr)
         self.assertEqual(file.read_bytes(), original)
 
+    def test_reading_speed_ranking_uses_exact_rates_and_does_not_gate(self):
+        file = ROOT / "examples/cps-ranking.srt"
+        original = file.read_bytes()
+        args = (file, "--duration", "00:00:04,000")
+        raw = self.run_cli(*args, "--top-cps", "2", "--json")
+        self.assertEqual(raw.returncode, 0, raw.stderr)
+        self.assertEqual([x["cue"] for x in json.loads(raw.stdout)["top_cps"]], [2, 3])
+        styled = ("--cps-ignore-style-tags", "--top-cps", "3")
+        ranked = self.run_cli(*args, *styled, "--json")
+        self.assertEqual(ranked.returncode, 0, ranked.stderr)
+        stats = json.loads(ranked.stdout)["top_cps"]
+        self.assertEqual([(x["cue"], x["line"], x["cps"]) for x in stats], [(3, 10, 16.0), (1, 2, 10.0), (2, 6, 10.0)])
+        self.assertEqual([(x["characters"], x["duration_ms"]) for x in stats[1:]], [(20, 2000), (10, 1000)])
+        gated = self.run_cli(*args, *styled, "--max-cps", "15", "--json")
+        self.assertEqual(gated.returncode, 1, gated.stderr)
+        self.assertEqual(json.loads(gated.stdout)["top_cps"], stats)
+        self.assertIn("top_cps | line 10 | cue 3 | 16.000 characters/s", self.run_cli(*args, *styled).stdout)
+        self.assertNotIn("top_cps", json.loads(self.run_cli(*args, "--json").stdout))
+        self.assertEqual(self.run_cli(*args, "--top-cps", "-1").returncode, 2)
+        self.assertEqual(file.read_bytes(), original)
+
+    def test_reading_speed_ranking_retains_precision_before_display_rounding(self):
+        text = "\n".join((cue(1, "00:00:00,000", "00:00:10,001", "X"),
+                           cue(2, "00:00:10,001", "00:00:20,001", "X"),
+                           cue(3, "00:00:20,002", "00:00:20,002", "invalid")))
+        report = check(text, 21000, top_cps=1)
+        self.assertEqual([x.cue for x in report.top_cps], [2])
+        self.assertEqual([i.code for i in report.issues], ["invalid_range"])
+
     def test_both_examples_and_json_exit_codes(self):
         for file, exit_code, issue_count in [("valid.srt", 0, 0), ("broken.srt", 1, 3)]:
             with self.subTest(file=file):
