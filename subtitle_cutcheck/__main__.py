@@ -51,6 +51,9 @@ def main(argv=None):
         return 2
     if args.json:
         payload = {**asdict(report), "passed": report.passed}
+        for issue in payload["issues"]:
+            if issue["required_duration_ms"] is None:
+                del issue["required_duration_ms"]
         ranked = payload.pop("top_cps")
         if args.top_cps:
             for entry, speed in zip(ranked, report.top_cps):
@@ -68,7 +71,9 @@ def main(argv=None):
     else:
         for issue in report.issues:
             cue = f"cue {issue.cue}" if issue.cue is not None else "document"
-            print(f"line {issue.line} | {cue} | {issue.code}: {issue.message}")
+            hint = (f"; needs at least {issue.required_duration_ms} ms"
+                    if issue.required_duration_ms is not None else "")
+            print(f"line {issue.line} | {cue} | {issue.code}: {issue.message}{hint}")
         for speed in report.top_cps:
             print(f"top_cps | line {speed.line} | cue {speed.cue} | {float(speed.rate):.3f} characters/s "
                   f"({speed.characters} characters in {speed.duration_ms} ms)")

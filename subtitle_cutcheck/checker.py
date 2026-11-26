@@ -24,6 +24,7 @@ class Issue:
     cue: int | None
     message: str
     related_cue: int | None = None
+    required_duration_ms: int | None = None
 
 
 @dataclass(frozen=True)
@@ -145,9 +146,13 @@ def check(text, duration_ms, end_margin_ms=0, min_duration_ms=0, min_gap_ms=0, *
                              for _, content in text_lines)
             if top_cps:
                 reading_speeds.append(ReadingSpeed(number, line, characters, elapsed))
-            if max_cps and characters * 1000 > max_cps * elapsed:
+            scaled_characters = characters * 1000
+            if max_cps and scaled_characters > max_cps * elapsed:
+                # Round up so the proposed duration actually meets the limit.
+                minimum_ms = (scaled_characters + max_cps - 1) // max_cps
                 issues.append(Issue("reading_speed_exceeded", line, number,
-                                    f"{characters} characters in {elapsed} ms exceeds {max_cps} characters/s"))
+                                    f"{characters} characters in {elapsed} ms exceeds {max_cps} characters/s",
+                                    required_duration_ms=minimum_ms))
         cue = Cue(number, line, start, end)
         cues.append(cue)
         if elapsed < min_duration_ms:

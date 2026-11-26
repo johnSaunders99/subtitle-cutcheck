@@ -307,6 +307,22 @@ class CLI(unittest.TestCase):
         self.assertEqual([x.cue for x in report.top_cps], [2])
         self.assertEqual([i.code for i in report.issues], ["invalid_range"])
 
+    def test_reading_speed_duration_hint_uses_integer_ceiling_and_does_not_edit(self):
+        file = ROOT / "examples/cps-duration-hint.srt"
+        original = file.read_bytes()
+        args = (file, "--duration", "00:00:03,000", "--max-cps", "6", "--cps-ignore-style-tags")
+        result = self.run_cli(*args, "--json")
+        self.assertEqual(result.returncode, 1, result.stderr)
+        issue, = json.loads(result.stdout)["issues"]
+        self.assertEqual((issue["code"], issue["cue"], issue["line"]), ("reading_speed_exceeded", 1, 2))
+        self.assertEqual(issue["required_duration_ms"], 1167)
+        text = self.run_cli(*args)
+        self.assertEqual(text.returncode, 1, text.stderr)
+        self.assertIn("needs at least 1167 ms", text.stdout)
+        self.assertEqual(file.read_bytes(), original)
+        report = check(cue(1, "00:00:00,000", "00:00:00,999", "1234567"), 1200, max_cps=7)
+        self.assertEqual(report.issues[0].required_duration_ms, 1000)
+
     def test_both_examples_and_json_exit_codes(self):
         for file, exit_code, issue_count in [("valid.srt", 0, 0), ("broken.srt", 1, 3)]:
             with self.subTest(file=file):
@@ -314,6 +330,7 @@ class CLI(unittest.TestCase):
                 self.assertEqual(result.returncode, exit_code, result.stderr)
                 report = json.loads(result.stdout)
                 self.assertEqual(len(report["issues"]), issue_count)
+                self.assertTrue(all("required_duration_ms" not in issue for issue in report["issues"]))
                 self.assertEqual(report["passed"], exit_code == 0)
 
     def test_read_only_bom_and_multiline_text(self):
