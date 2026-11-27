@@ -323,6 +323,36 @@ class CLI(unittest.TestCase):
         report = check(cue(1, "00:00:00,000", "00:00:00,999", "1234567"), 1200, max_cps=7)
         self.assertEqual(report.issues[0].required_duration_ms, 1000)
 
+    def test_reading_speed_extension_distinguishes_touching_next_cue_and_video_end(self):
+        file = ROOT / "examples/cps-extension.srt"
+        original = file.read_bytes()
+        args = (file, "--duration", "00:00:02,800", "--max-cps", "7")
+        result = self.run_cli(*args, "--json")
+        self.assertEqual(result.returncode, 1, result.stderr)
+        issues = json.loads(result.stdout)["issues"]
+        self.assertTrue(all(x["code"] == "reading_speed_exceeded" for x in issues))
+        self.assertEqual([(x["cue"], x["required_duration_ms"], x["available_duration_ms"], x["extension_fits"])
+                          for x in issues], [(1, 1000, 1000, True), (2, 1000, 900, False), (3, 1000, 900, False)])
+        text = self.run_cli(*args)
+        self.assertIn("1000 ms available from current start (extension fits)", text.stdout)
+        self.assertIn("900 ms available from current start (extension does not fit)", text.stdout)
+        self.assertEqual(file.read_bytes(), original)
+
+    def test_reading_speed_extension_respects_required_gap_margin_and_existing_overlap(self):
+        # Intentionally out of document order; the next cue is chosen by time.
+        text = "\n".join((cue(3, "00:00:02,200", "00:00:02,500", "Read me"),
+                           cue(1, "00:00:00,000", "00:00:01,000", "X"),
+                           cue(2, "00:00:00,990", "00:00:01,400", "Read me")))
+        report = check(text, 3300, min_gap_ms=200, end_margin_ms=100, max_cps=7)
+        speed = {x.cue: x for x in report.issues if x.code == "reading_speed_exceeded"}
+        self.assertEqual((speed[2].available_duration_ms, speed[2].extension_fits), (0, False))
+        self.assertEqual((speed[3].available_duration_ms, speed[3].extension_fits), (1000, True))
+        self.assertTrue(any(x.code == "overlap" for x in report.issues))
+        next_gap = check("\n".join((cue(1, "00:00:00,000", "00:00:00,700", "Read me"),
+                                   cue(2, "00:00:01,100", "00:00:02,000", "X"))),
+                         2500, min_gap_ms=150, max_cps=7)
+        self.assertEqual((next_gap.issues[0].available_duration_ms, next_gap.issues[0].extension_fits), (950, False))
+
     def test_both_examples_and_json_exit_codes(self):
         for file, exit_code, issue_count in [("valid.srt", 0, 0), ("broken.srt", 1, 3)]:
             with self.subTest(file=file):
@@ -330,7 +360,8 @@ class CLI(unittest.TestCase):
                 self.assertEqual(result.returncode, exit_code, result.stderr)
                 report = json.loads(result.stdout)
                 self.assertEqual(len(report["issues"]), issue_count)
-                self.assertTrue(all("required_duration_ms" not in issue for issue in report["issues"]))
+                self.assertTrue(all(not {"required_duration_ms", "available_duration_ms", "extension_fits"}.intersection(issue)
+                                    for issue in report["issues"]))
                 self.assertEqual(report["passed"], exit_code == 0)
 
     def test_read_only_bom_and_multiline_text(self):

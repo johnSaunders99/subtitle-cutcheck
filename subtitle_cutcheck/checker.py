@@ -1,6 +1,6 @@
 """Pure SRT timing checks. Intervals are half-open: touching cues are valid."""
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from heapq import nsmallest
 
@@ -25,6 +25,8 @@ class Issue:
     message: str
     related_cue: int | None = None
     required_duration_ms: int | None = None
+    available_duration_ms: int | None = None
+    extension_fits: bool | None = None
 
 
 @dataclass(frozen=True)
@@ -97,6 +99,7 @@ def check(text, duration_ms, end_margin_ms=0, min_duration_ms=0, min_gap_ms=0, *
     issues = []
     cues = []
     reading_speeds = []
+    speed_issue_indices = {}
     seen = set()
     previous_start = None
     if not blocks:
@@ -150,6 +153,7 @@ def check(text, duration_ms, end_margin_ms=0, min_duration_ms=0, min_gap_ms=0, *
             if max_cps and scaled_characters > max_cps * elapsed:
                 # Round up so the proposed duration actually meets the limit.
                 minimum_ms = (scaled_characters + max_cps - 1) // max_cps
+                speed_issue_indices[line] = len(issues)
                 issues.append(Issue("reading_speed_exceeded", line, number,
                                     f"{characters} characters in {elapsed} ms exceeds {max_cps} characters/s",
                                     required_duration_ms=minimum_ms))
@@ -171,7 +175,20 @@ def check(text, duration_ms, end_margin_ms=0, min_duration_ms=0, min_gap_ms=0, *
     # Track the furthest end, not merely the previous cue: this detects a short
     # cue nested inside an earlier long cue, including when input is unordered.
     furthest = None
-    for cue in sorted(cues, key=lambda x: (x.start, x.line)):
+    chronological = sorted(cues, key=lambda x: (x.start, x.line))
+    for position, cue in enumerate(chronological):
+        if cue.line in speed_issue_indices:
+            index = speed_issue_indices[cue.line]
+            issue = issues[index]
+            end_limit = duration_ms - end_margin_ms
+            if position + 1 < len(chronological):
+                end_limit = min(end_limit, chronological[position + 1].start - min_gap_ms)
+            available = max(0, end_limit - cue.start)
+            if furthest is not None and cue.start - furthest.end < min_gap_ms:
+                # Extending the end cannot repair the existing overlap/short gap.
+                available = 0
+            issues[index] = replace(issue, available_duration_ms=available,
+                                    extension_fits=issue.required_duration_ms <= available)
         if furthest is not None and cue.start < furthest.end:
             issues.append(Issue("overlap", cue.line, cue.number,
                                 f"overlaps cue {furthest.number} (line {furthest.line})",

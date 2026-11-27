@@ -109,8 +109,18 @@ python -m subtitle_cutcheck examples/cps-ranking.srt --duration 00:00:04,000 --t
 python -m subtitle_cutcheck examples/cps-duration-hint.srt --duration 00:00:03,000 --max-cps 6 --cps-ignore-style-tags --json
 ```
 
-超速項目的 `required_duration_ms` 是達標所需的**總顯示時間**，不是要再加上的毫秒。範例的兩句都是 7 字元：1166 ms 超標，第 1 句的建議至少為 1167 ms；第 2 句剛好顯示 1167 ms，通過。文字報告也會顯示這個數值。不修改時碼，也不保證延長後仍能避開下一句或片尾。
+超速項目的 `required_duration_ms` 是達標所需的**總顯示時間**，不是要再加上的毫秒。範例的兩句都是 7 字元：1166 ms 超標，第 1 句的建議至少為 1167 ms；第 2 句剛好顯示 1167 ms，通過。文字報告也會顯示這個數值，不修改時碼。
+
+### 保持開始時間不變，還有空間延長嗎？
+
+```sh
+python -m subtitle_cutcheck examples/cps-extension.srt --duration 00:00:02,800 --max-cps 7 --json
+```
+
+`available_duration_ms` 是在現有開始時間、下一句與片尾間可用的**總顯示時間**，會扣除設定的 `--min-gap-ms` 或 `--end-margin-ms`。如果已與前句重疊或空白不足，延長片尾無法修復，可用時間回報為 0。只看時碼有效的句子，仍需先處理其他檢查問題。
+
+範例三句都需要 1000 ms；第 1 句恰好有空間（`extension_fits: true`），第 2、3 句分別受下一句、片尾限制，各只有 900 ms。即使有空間，也仍回報當前超速，退出 1。
 
 ## 下一個可驗證的改進
 
-對讀速超標的字幕，提示在不碰到下一句或片尾的情況下是否有足夠時間；用能延長和只能縮短文字的案例驗證。
+對無法延長的字幕提示可容納的最多字數；用不能整除的時長驗證向下取整，不自動縮寫。
