@@ -27,6 +27,7 @@ class Issue:
     required_duration_ms: int | None = None
     available_duration_ms: int | None = None
     extension_fits: bool | None = None
+    max_characters_in_available_time: int | None = None
 
 
 @dataclass(frozen=True)
@@ -187,8 +188,10 @@ def check(text, duration_ms, end_margin_ms=0, min_duration_ms=0, min_gap_ms=0, *
             if furthest is not None and cue.start - furthest.end < min_gap_ms:
                 # Extending the end cannot repair the existing overlap/short gap.
                 available = 0
-            issues[index] = replace(issue, available_duration_ms=available,
-                                    extension_fits=issue.required_duration_ms <= available)
+            fits = issue.required_duration_ms <= available
+            max_characters = (max_cps * available) // 1000 if available > 0 and not fits else None
+            issues[index] = replace(issue, available_duration_ms=available, extension_fits=fits,
+                                    max_characters_in_available_time=max_characters)
         if furthest is not None and cue.start < furthest.end:
             issues.append(Issue("overlap", cue.line, cue.number,
                                 f"overlaps cue {furthest.number} (line {furthest.line})",

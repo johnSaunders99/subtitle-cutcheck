@@ -333,9 +333,12 @@ class CLI(unittest.TestCase):
         self.assertTrue(all(x["code"] == "reading_speed_exceeded" for x in issues))
         self.assertEqual([(x["cue"], x["required_duration_ms"], x["available_duration_ms"], x["extension_fits"])
                           for x in issues], [(1, 1000, 1000, True), (2, 1000, 900, False), (3, 1000, 900, False)])
+        self.assertNotIn("max_characters_in_available_time", issues[0])
+        self.assertEqual([x["max_characters_in_available_time"] for x in issues[1:]], [6, 6])
         text = self.run_cli(*args)
         self.assertIn("1000 ms available from current start (extension fits)", text.stdout)
         self.assertIn("900 ms available from current start (extension does not fit)", text.stdout)
+        self.assertIn("at most 6 characters in that time", text.stdout)
         self.assertEqual(file.read_bytes(), original)
 
     def test_reading_speed_extension_respects_required_gap_margin_and_existing_overlap(self):
@@ -346,12 +349,24 @@ class CLI(unittest.TestCase):
         report = check(text, 3300, min_gap_ms=200, end_margin_ms=100, max_cps=7)
         speed = {x.cue: x for x in report.issues if x.code == "reading_speed_exceeded"}
         self.assertEqual((speed[2].available_duration_ms, speed[2].extension_fits), (0, False))
+        self.assertIsNone(speed[2].max_characters_in_available_time)
         self.assertEqual((speed[3].available_duration_ms, speed[3].extension_fits), (1000, True))
         self.assertTrue(any(x.code == "overlap" for x in report.issues))
         next_gap = check("\n".join((cue(1, "00:00:00,000", "00:00:00,700", "Read me"),
                                    cue(2, "00:00:01,100", "00:00:02,000", "X"))),
                          2500, min_gap_ms=150, max_cps=7)
         self.assertEqual((next_gap.issues[0].available_duration_ms, next_gap.issues[0].extension_fits), (950, False))
+        self.assertEqual(next_gap.issues[0].max_characters_in_available_time, 6)
+
+    def test_reading_speed_character_budget_does_not_round_up_or_omit_zero(self):
+        for characters, over_limit in (("123456", False), ("1234567", True)):
+            with self.subTest(characters=characters):
+                report = check(cue(1, "00:00:00,000", "00:00:00,900", characters), 900, max_cps=7)
+                self.assertEqual(report.passed, not over_limit)
+                if over_limit:
+                    self.assertEqual(report.issues[0].max_characters_in_available_time, 6)
+        report = check(cue(1, "00:00:00,000", "00:00:00,100", "X"), 100, max_cps=7)
+        self.assertEqual(report.issues[0].max_characters_in_available_time, 0)
 
     def test_both_examples_and_json_exit_codes(self):
         for file, exit_code, issue_count in [("valid.srt", 0, 0), ("broken.srt", 1, 3)]:
