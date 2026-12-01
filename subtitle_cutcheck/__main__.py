@@ -56,6 +56,8 @@ def main(argv=None):
                           "max_characters_in_available_time"):
                 if issue[field] is None:
                     del issue[field]
+            if not issue["extension_limits"]:
+                del issue["extension_limits"]
         ranked = payload.pop("top_cps")
         if args.top_cps:
             for entry, speed in zip(ranked, report.top_cps):
@@ -80,6 +82,9 @@ def main(argv=None):
                         f"{issue.available_duration_ms} ms available from current start (extension {fits})")
                 if issue.max_characters_in_available_time is not None:
                     hint += f"; at most {issue.max_characters_in_available_time} characters in that time"
+                limits = [f"{limit.kind} (cue {limit.cue}, line {limit.line})" if limit.cue is not None else limit.kind
+                          for limit in issue.extension_limits]
+                hint += f"; limited by {', '.join(limits)}"
             print(f"line {issue.line} | {cue} | {issue.code}: {issue.message}{hint}")
         for speed in report.top_cps:
             print(f"top_cps | line {speed.line} | cue {speed.cue} | {float(speed.rate):.3f} characters/s "

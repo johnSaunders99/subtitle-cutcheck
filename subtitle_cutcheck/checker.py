@@ -18,6 +18,13 @@ def milliseconds(text):
 
 
 @dataclass(frozen=True)
+class ExtensionLimit:
+    kind: str
+    cue: int | None = None
+    line: int | None = None
+
+
+@dataclass(frozen=True)
 class Issue:
     code: str
     line: int
@@ -28,6 +35,7 @@ class Issue:
     available_duration_ms: int | None = None
     extension_fits: bool | None = None
     max_characters_in_available_time: int | None = None
+    extension_limits: tuple[ExtensionLimit, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -36,6 +44,19 @@ class Cue:
     line: int
     start: int
     end: int
+
+
+def _extension_window(cue, previous, following, duration_ms, end_margin_ms, min_gap_ms):
+    if previous is not None and cue.start - previous.end < min_gap_ms:
+        kind = "previous_overlap" if cue.start < previous.end else "previous_gap"
+        return 0, (ExtensionLimit(kind, previous.number, previous.line),)
+
+    video_limit = duration_ms - end_margin_ms
+    candidates = [(video_limit, ExtensionLimit("end_margin" if end_margin_ms else "video_end"))]
+    if following is not None:
+        candidates.append((following.start - min_gap_ms, ExtensionLimit("next_cue", following.number, following.line)))
+    earliest = min(end for end, _ in candidates)
+    return max(0, earliest - cue.start), tuple(reason for end, reason in candidates if end == earliest)
 
 
 @dataclass
@@ -181,17 +202,12 @@ def check(text, duration_ms, end_margin_ms=0, min_duration_ms=0, min_gap_ms=0, *
         if cue.line in speed_issue_indices:
             index = speed_issue_indices[cue.line]
             issue = issues[index]
-            end_limit = duration_ms - end_margin_ms
-            if position + 1 < len(chronological):
-                end_limit = min(end_limit, chronological[position + 1].start - min_gap_ms)
-            available = max(0, end_limit - cue.start)
-            if furthest is not None and cue.start - furthest.end < min_gap_ms:
-                # Extending the end cannot repair the existing overlap/short gap.
-                available = 0
+            following = chronological[position + 1] if position + 1 < len(chronological) else None
+            available, limits = _extension_window(cue, furthest, following, duration_ms, end_margin_ms, min_gap_ms)
             fits = issue.required_duration_ms <= available
             max_characters = (max_cps * available) // 1000 if available > 0 and not fits else None
             issues[index] = replace(issue, available_duration_ms=available, extension_fits=fits,
-                                    max_characters_in_available_time=max_characters)
+                                    max_characters_in_available_time=max_characters, extension_limits=limits)
         if furthest is not None and cue.start < furthest.end:
             issues.append(Issue("overlap", cue.line, cue.number,
                                 f"overlaps cue {furthest.number} (line {furthest.line})",

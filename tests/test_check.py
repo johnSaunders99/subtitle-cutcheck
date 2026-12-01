@@ -335,10 +335,16 @@ class CLI(unittest.TestCase):
                           for x in issues], [(1, 1000, 1000, True), (2, 1000, 900, False), (3, 1000, 900, False)])
         self.assertNotIn("max_characters_in_available_time", issues[0])
         self.assertEqual([x["max_characters_in_available_time"] for x in issues[1:]], [6, 6])
+        self.assertEqual([x["extension_limits"] for x in issues], [
+            [{"kind": "next_cue", "cue": 2, "line": 6}],
+            [{"kind": "next_cue", "cue": 3, "line": 10}],
+            [{"kind": "video_end", "cue": None, "line": None}],
+        ])
         text = self.run_cli(*args)
         self.assertIn("1000 ms available from current start (extension fits)", text.stdout)
         self.assertIn("900 ms available from current start (extension does not fit)", text.stdout)
         self.assertIn("at most 6 characters in that time", text.stdout)
+        self.assertIn("limited by next_cue (cue 3, line 10)", text.stdout)
         self.assertEqual(file.read_bytes(), original)
 
     def test_reading_speed_extension_respects_required_gap_margin_and_existing_overlap(self):
@@ -350,13 +356,30 @@ class CLI(unittest.TestCase):
         speed = {x.cue: x for x in report.issues if x.code == "reading_speed_exceeded"}
         self.assertEqual((speed[2].available_duration_ms, speed[2].extension_fits), (0, False))
         self.assertIsNone(speed[2].max_characters_in_available_time)
+        self.assertEqual([(x.kind, x.cue, x.line) for x in speed[2].extension_limits], [("previous_overlap", 1, 6)])
         self.assertEqual((speed[3].available_duration_ms, speed[3].extension_fits), (1000, True))
+        self.assertEqual([x.kind for x in speed[3].extension_limits], ["end_margin"])
         self.assertTrue(any(x.code == "overlap" for x in report.issues))
         next_gap = check("\n".join((cue(1, "00:00:00,000", "00:00:00,700", "Read me"),
                                    cue(2, "00:00:01,100", "00:00:02,000", "X"))),
                          2500, min_gap_ms=150, max_cps=7)
         self.assertEqual((next_gap.issues[0].available_duration_ms, next_gap.issues[0].extension_fits), (950, False))
         self.assertEqual(next_gap.issues[0].max_characters_in_available_time, 6)
+        self.assertEqual(next_gap.issues[0].extension_limits[0].cue, 2)
+
+    def test_reading_speed_extension_limits_report_ties_and_prior_gap(self):
+        tied = check("\n".join((cue(1, "00:00:00,000", "00:00:00,500", "Read me"),
+                                cue(2, "00:00:00,950", "00:00:01,000", "X"))),
+                     1000, end_margin_ms=100, min_gap_ms=50, max_cps=7)
+        first = tied.issues[0]
+        self.assertEqual(first.available_duration_ms, 900)
+        self.assertEqual([(x.kind, x.cue) for x in first.extension_limits], [("end_margin", None), ("next_cue", 2)])
+        tight = check("\n".join((cue(1, "00:00:00,000", "00:00:00,500", "X"),
+                                 cue(2, "00:00:00,540", "00:00:00,940", "Read me"))),
+                      2000, min_gap_ms=50, max_cps=7)
+        second = next(x for x in tight.issues if x.code == "reading_speed_exceeded")
+        self.assertEqual(second.available_duration_ms, 0)
+        self.assertEqual([(x.kind, x.cue, x.line) for x in second.extension_limits], [("previous_gap", 1, 2)])
 
     def test_reading_speed_character_budget_does_not_round_up_or_omit_zero(self):
         for characters, over_limit in (("123456", False), ("1234567", True)):
