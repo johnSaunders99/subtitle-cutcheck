@@ -334,6 +334,8 @@ class CLI(unittest.TestCase):
         self.assertEqual([(x["cue"], x["required_duration_ms"], x["available_duration_ms"], x["extension_fits"])
                           for x in issues], [(1, 1000, 1000, True), (2, 1000, 900, False), (3, 1000, 900, False)])
         self.assertNotIn("max_characters_in_available_time", issues[0])
+        self.assertNotIn("characters_to_remove", issues[0])
+        self.assertEqual([x["characters_to_remove"] for x in issues[1:]], [1, 1])
         self.assertEqual([x["max_characters_in_available_time"] for x in issues[1:]], [6, 6])
         self.assertEqual([x["extension_limits"] for x in issues], [
             [{"kind": "next_cue", "cue": 2, "line": 6}],
@@ -343,7 +345,7 @@ class CLI(unittest.TestCase):
         text = self.run_cli(*args)
         self.assertIn("1000 ms available from current start (extension fits)", text.stdout)
         self.assertIn("900 ms available from current start (extension does not fit)", text.stdout)
-        self.assertIn("at most 6 characters in that time", text.stdout)
+        self.assertIn("at most 6 characters in that time (remove at least 1)", text.stdout)
         self.assertIn("limited by next_cue (cue 3, line 10)", text.stdout)
         self.assertEqual(file.read_bytes(), original)
 
@@ -356,6 +358,7 @@ class CLI(unittest.TestCase):
         speed = {x.cue: x for x in report.issues if x.code == "reading_speed_exceeded"}
         self.assertEqual((speed[2].available_duration_ms, speed[2].extension_fits), (0, False))
         self.assertIsNone(speed[2].max_characters_in_available_time)
+        self.assertIsNone(speed[2].characters_to_remove)
         self.assertEqual([(x.kind, x.cue, x.line) for x in speed[2].extension_limits], [("previous_overlap", 1, 6)])
         self.assertEqual((speed[3].available_duration_ms, speed[3].extension_fits), (1000, True))
         self.assertEqual([x.kind for x in speed[3].extension_limits], ["end_margin"])
@@ -390,6 +393,18 @@ class CLI(unittest.TestCase):
                     self.assertEqual(report.issues[0].max_characters_in_available_time, 6)
         report = check(cue(1, "00:00:00,000", "00:00:00,100", "X"), 100, max_cps=7)
         self.assertEqual(report.issues[0].max_characters_in_available_time, 0)
+        self.assertEqual(report.issues[0].characters_to_remove, 1)
+
+    def test_reading_speed_character_reduction_counts_unicode_without_style_markup(self):
+        for content, expected in (("<b>片尾🙂X</b>", 1), ("<b>片尾🙂</b>", None)):
+            with self.subTest(content=content):
+                report = check(cue(1, "00:00:00,000", "00:00:00,500", content), 500,
+                               max_cps=6, cps_ignore_style_tags=True)
+                if expected is None:
+                    self.assertTrue(report.passed)
+                else:
+                    self.assertFalse(report.passed)
+                    self.assertEqual(report.issues[0].characters_to_remove, expected)
 
     def test_both_examples_and_json_exit_codes(self):
         for file, exit_code, issue_count in [("valid.srt", 0, 0), ("broken.srt", 1, 3)]:

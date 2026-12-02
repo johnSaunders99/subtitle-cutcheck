@@ -36,6 +36,7 @@ class Issue:
     extension_fits: bool | None = None
     max_characters_in_available_time: int | None = None
     extension_limits: tuple[ExtensionLimit, ...] = ()
+    characters_to_remove: int | None = None
 
 
 @dataclass(frozen=True)
@@ -121,7 +122,7 @@ def check(text, duration_ms, end_margin_ms=0, min_duration_ms=0, min_gap_ms=0, *
     issues = []
     cues = []
     reading_speeds = []
-    speed_issue_indices = {}
+    speed_issues = {}
     seen = set()
     previous_start = None
     if not blocks:
@@ -175,7 +176,7 @@ def check(text, duration_ms, end_margin_ms=0, min_duration_ms=0, min_gap_ms=0, *
             if max_cps and scaled_characters > max_cps * elapsed:
                 # Round up so the proposed duration actually meets the limit.
                 minimum_ms = (scaled_characters + max_cps - 1) // max_cps
-                speed_issue_indices[line] = len(issues)
+                speed_issues[line] = (len(issues), characters)
                 issues.append(Issue("reading_speed_exceeded", line, number,
                                     f"{characters} characters in {elapsed} ms exceeds {max_cps} characters/s",
                                     required_duration_ms=minimum_ms))
@@ -199,15 +200,17 @@ def check(text, duration_ms, end_margin_ms=0, min_duration_ms=0, min_gap_ms=0, *
     furthest = None
     chronological = sorted(cues, key=lambda x: (x.start, x.line))
     for position, cue in enumerate(chronological):
-        if cue.line in speed_issue_indices:
-            index = speed_issue_indices[cue.line]
+        if cue.line in speed_issues:
+            index, characters = speed_issues[cue.line]
             issue = issues[index]
             following = chronological[position + 1] if position + 1 < len(chronological) else None
             available, limits = _extension_window(cue, furthest, following, duration_ms, end_margin_ms, min_gap_ms)
             fits = issue.required_duration_ms <= available
             max_characters = (max_cps * available) // 1000 if available > 0 and not fits else None
             issues[index] = replace(issue, available_duration_ms=available, extension_fits=fits,
-                                    max_characters_in_available_time=max_characters, extension_limits=limits)
+                                    max_characters_in_available_time=max_characters, extension_limits=limits,
+                                    characters_to_remove=(characters - max_characters
+                                                          if max_characters is not None else None))
         if furthest is not None and cue.start < furthest.end:
             issues.append(Issue("overlap", cue.line, cue.number,
                                 f"overlaps cue {furthest.number} (line {furthest.line})",

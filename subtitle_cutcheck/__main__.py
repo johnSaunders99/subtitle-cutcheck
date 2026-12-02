@@ -53,7 +53,7 @@ def main(argv=None):
         payload = {**asdict(report), "passed": report.passed}
         for issue in payload["issues"]:
             for field in ("required_duration_ms", "available_duration_ms", "extension_fits",
-                          "max_characters_in_available_time"):
+                          "max_characters_in_available_time", "characters_to_remove"):
                 if issue[field] is None:
                     del issue[field]
             if not issue["extension_limits"]:
@@ -81,7 +81,8 @@ def main(argv=None):
                 hint = (f"; needs at least {issue.required_duration_ms} ms; "
                         f"{issue.available_duration_ms} ms available from current start (extension {fits})")
                 if issue.max_characters_in_available_time is not None:
-                    hint += f"; at most {issue.max_characters_in_available_time} characters in that time"
+                    hint += (f"; at most {issue.max_characters_in_available_time} characters in that time"
+                             f" (remove at least {issue.characters_to_remove})")
                 limits = [f"{limit.kind} (cue {limit.cue}, line {limit.line})" if limit.cue is not None else limit.kind
                           for limit in issue.extension_limits]
                 hint += f"; limited by {', '.join(limits)}"
