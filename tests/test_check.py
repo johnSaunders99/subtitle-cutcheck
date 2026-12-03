@@ -336,6 +336,7 @@ class CLI(unittest.TestCase):
         self.assertNotIn("max_characters_in_available_time", issues[0])
         self.assertNotIn("characters_to_remove", issues[0])
         self.assertEqual([x["characters_to_remove"] for x in issues[1:]], [1, 1])
+        self.assertEqual([x["characters_to_remove_at_current_duration"] for x in issues], [3, 4, 4])
         self.assertEqual([x["max_characters_in_available_time"] for x in issues[1:]], [6, 6])
         self.assertEqual([x["extension_limits"] for x in issues], [
             [{"kind": "next_cue", "cue": 2, "line": 6}],
@@ -346,6 +347,7 @@ class CLI(unittest.TestCase):
         self.assertIn("1000 ms available from current start (extension fits)", text.stdout)
         self.assertIn("900 ms available from current start (extension does not fit)", text.stdout)
         self.assertIn("at most 6 characters in that time (remove at least 1)", text.stdout)
+        self.assertIn("remove at least 4 at current duration", text.stdout)
         self.assertIn("limited by next_cue (cue 3, line 10)", text.stdout)
         self.assertEqual(file.read_bytes(), original)
 
@@ -359,6 +361,7 @@ class CLI(unittest.TestCase):
         self.assertEqual((speed[2].available_duration_ms, speed[2].extension_fits), (0, False))
         self.assertIsNone(speed[2].max_characters_in_available_time)
         self.assertIsNone(speed[2].characters_to_remove)
+        self.assertIsNone(speed[2].characters_to_remove_at_current_duration)
         self.assertEqual([(x.kind, x.cue, x.line) for x in speed[2].extension_limits], [("previous_overlap", 1, 6)])
         self.assertEqual((speed[3].available_duration_ms, speed[3].extension_fits), (1000, True))
         self.assertEqual([x.kind for x in speed[3].extension_limits], ["end_margin"])
@@ -405,6 +408,14 @@ class CLI(unittest.TestCase):
                 else:
                     self.assertFalse(report.passed)
                     self.assertEqual(report.issues[0].characters_to_remove, expected)
+
+    def test_reading_speed_current_duration_omits_advice_when_time_needs_repair(self):
+        sample = cue(1, "00:00:00,000", "00:00:00,600", "Read me")
+        for duration, options in ((500, {}), (700, {"end_margin_ms": 150}), (1000, {"min_duration_ms": 700})):
+            with self.subTest(duration=duration, options=options):
+                report = check(sample, duration, max_cps=7, **options)
+                issue = next(x for x in report.issues if x.code == "reading_speed_exceeded")
+                self.assertIsNone(issue.characters_to_remove_at_current_duration)
 
     def test_both_examples_and_json_exit_codes(self):
         for file, exit_code, issue_count in [("valid.srt", 0, 0), ("broken.srt", 1, 3)]:

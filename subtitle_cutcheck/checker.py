@@ -37,6 +37,7 @@ class Issue:
     max_characters_in_available_time: int | None = None
     extension_limits: tuple[ExtensionLimit, ...] = ()
     characters_to_remove: int | None = None
+    characters_to_remove_at_current_duration: int | None = None
 
 
 @dataclass(frozen=True)
@@ -206,11 +207,16 @@ def check(text, duration_ms, end_margin_ms=0, min_duration_ms=0, min_gap_ms=0, *
             following = chronological[position + 1] if position + 1 < len(chronological) else None
             available, limits = _extension_window(cue, furthest, following, duration_ms, end_margin_ms, min_gap_ms)
             fits = issue.required_duration_ms <= available
+            elapsed = cue.end - cue.start
+            # Shortening text cannot repair an invalid timing window.
+            reduction_now = (characters - (max_cps * elapsed) // 1000
+                             if min_duration_ms <= elapsed <= available else None)
             max_characters = (max_cps * available) // 1000 if available > 0 and not fits else None
             issues[index] = replace(issue, available_duration_ms=available, extension_fits=fits,
                                     max_characters_in_available_time=max_characters, extension_limits=limits,
                                     characters_to_remove=(characters - max_characters
-                                                          if max_characters is not None else None))
+                                                          if max_characters is not None else None),
+                                    characters_to_remove_at_current_duration=reduction_now)
         if furthest is not None and cue.start < furthest.end:
             issues.append(Issue("overlap", cue.line, cue.number,
                                 f"overlaps cue {furthest.number} (line {furthest.line})",
