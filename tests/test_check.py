@@ -346,8 +346,8 @@ class CLI(unittest.TestCase):
         text = self.run_cli(*args)
         self.assertIn("1000 ms available from current start (extension fits)", text.stdout)
         self.assertIn("900 ms available from current start (extension does not fit)", text.stdout)
-        self.assertIn("at most 6 characters in that time (remove at least 1)", text.stdout)
-        self.assertIn("remove at least 4 at current duration", text.stdout)
+        self.assertIn("at most 6 characters in that time (minimum removal in Unicode code points: 1)", text.stdout)
+        self.assertIn("minimum removal at current duration in Unicode code points: 4", text.stdout)
         self.assertIn("limited by next_cue (cue 3, line 10)", text.stdout)
         self.assertEqual(file.read_bytes(), original)
 
@@ -408,6 +408,18 @@ class CLI(unittest.TestCase):
                 else:
                     self.assertFalse(report.passed)
                     self.assertEqual(report.issues[0].characters_to_remove, expected)
+
+    def test_combining_mark_is_counted_separately_in_cut_advice(self):
+        file = ROOT / "examples/combining-marks.srt"
+        original = file.read_bytes()
+        args = (file, "--duration", "00:00:02,000", "--max-cps", "1")
+        result = self.run_cli(*args, "--json")
+        self.assertEqual(result.returncode, 1, result.stderr)
+        issue, = json.loads(result.stdout)["issues"]
+        self.assertEqual((issue["cue"], issue["characters_to_remove_at_current_duration"]), (2, 1))
+        text = self.run_cli(*args)
+        self.assertIn("minimum removal at current duration in Unicode code points: 1", text.stdout)
+        self.assertEqual(file.read_bytes(), original)
 
     def test_reading_speed_current_duration_omits_advice_when_time_needs_repair(self):
         sample = cue(1, "00:00:00,000", "00:00:00,600", "Read me")

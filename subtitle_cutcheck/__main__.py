@@ -83,9 +83,10 @@ def main(argv=None):
                         f"{issue.available_duration_ms} ms available from current start (extension {fits})")
                 if issue.max_characters_in_available_time is not None:
                     hint += (f"; at most {issue.max_characters_in_available_time} characters in that time"
-                             f" (remove at least {issue.characters_to_remove})")
+                             f" (minimum removal in Unicode code points: {issue.characters_to_remove})")
                 if issue.characters_to_remove_at_current_duration is not None:
-                    hint += f"; remove at least {issue.characters_to_remove_at_current_duration} at current duration"
+                    hint += (f"; minimum removal at current duration in Unicode code points: "
+                             f"{issue.characters_to_remove_at_current_duration}")
                 limits = [f"{limit.kind} (cue {limit.cue}, line {limit.line})" if limit.cue is not None else limit.kind
                           for limit in issue.extension_limits]
                 hint += f"; limited by {', '.join(limits)}"

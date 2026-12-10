@@ -129,5 +129,13 @@ python -m subtitle_cutcheck examples/cps-extension.srt --duration 00:00:02,800 -
 
 若不能改時碼，`characters_to_remove_at_current_duration` 則以**現在的時長**算最少刪字量。範例第 2、3 句保持 500 ms 各要刪 4 字；若延長到 900 ms，各只要刪 1 字。第 1 句也可選擇保持時長、刪 3 字。當現有時長低於 `--min-duration-ms`，或時段本身不符合間隔、重疊或片尾限制時，不會建議保持原時長。
 
+文字提示中的刪字數以 Unicode code point 為單位，不一定等於畫面上的字形數。工具不會正規化或改寫原始字幕。
+
+重現：
+
+    python -m subtitle_cutcheck examples/combining-marks.srt --duration 00:00:02,000 --max-cps 1
+
+兩句外觀相同，但第 2 句的組合重音是獨立 code point，因此只有第 2 句超限。
+
 ## 下一個可驗證的改進
-用含組合附加符號的字幕案例，驗證刪字提示清楚維持 Unicode code point 計數，而不是把畫面上的字形當作計數單位。
+在 JSON 提示中評估明列計數單位，並驗證下游報告仍能讀取原本欄位。
