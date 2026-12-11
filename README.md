@@ -137,5 +137,7 @@ python -m subtitle_cutcheck examples/cps-extension.srt --duration 00:00:02,800 -
 
 兩句外觀相同，但第 2 句的組合重音是獨立 code point，因此只有第 2 句超限。
 
+使用 --json 時，含刪字建議的項目另有 character_count_unit，值為 unicode_code_point；既有數值欄位不變。沒有刪字建議的項目不會新增此欄。
+
 ## 下一個可驗證的改進
-在 JSON 提示中評估明列計數單位，並驗證下游報告仍能讀取原本欄位。
+加入帶樣式標籤、含組合重音的 JSON 範例，確認略過標籤時不會略過重音。

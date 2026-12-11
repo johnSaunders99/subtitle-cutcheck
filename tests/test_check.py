@@ -417,6 +417,12 @@ class CLI(unittest.TestCase):
         self.assertEqual(result.returncode, 1, result.stderr)
         issue, = json.loads(result.stdout)["issues"]
         self.assertEqual((issue["cue"], issue["characters_to_remove_at_current_duration"]), (2, 1))
+        self.assertEqual(issue["characters_to_remove"], 1)
+        self.assertEqual(issue["character_count_unit"], "unicode_code_point")
+        short_video = self.run_cli(file, "--duration", "00:00:01,500", "--json")
+        self.assertEqual(short_video.returncode, 1, short_video.stderr)
+        timing_issue, = json.loads(short_video.stdout)["issues"]
+        self.assertNotIn("character_count_unit", timing_issue)
         text = self.run_cli(*args)
         self.assertIn("minimum removal at current duration in Unicode code points: 1", text.stdout)
         self.assertEqual(file.read_bytes(), original)

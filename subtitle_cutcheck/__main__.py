@@ -57,6 +57,8 @@ def main(argv=None):
                           "characters_to_remove_at_current_duration"):
                 if issue[field] is None:
                     del issue[field]
+            if "characters_to_remove" in issue or "characters_to_remove_at_current_duration" in issue:
+                issue["character_count_unit"] = "unicode_code_point"
             if not issue["extension_limits"]:
                 del issue["extension_limits"]
         ranked = payload.pop("top_cps")
