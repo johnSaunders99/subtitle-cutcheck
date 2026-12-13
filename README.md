@@ -139,5 +139,11 @@ python -m subtitle_cutcheck examples/cps-extension.srt --duration 00:00:02,800 -
 
 使用 --json 時，含刪字建議的項目另有 character_count_unit，值為 unicode_code_point；既有數值欄位不變。沒有刪字建議的項目不會新增此欄。
 
+每個 `reading_speed_exceeded` 問題的 JSON 都提供實際計入的字數 `characters`，與 `--top-cps` 採用同一計數方式。
+
+    python -m subtitle_cutcheck examples/combining-marks-styled.srt --duration 00:00:02,000 --max-cps 1 --top-cps 2 --cps-ignore-style-tags --json
+
+略過斜體標籤後，第 1 句計 1 個 code point，第 2 句計 2 個，只有後者超限。移除 `--cps-ignore-style-tags` 再跑一次，標籤也算在內，兩句分別計 8 和 9 個。
+
 ## 下一個可驗證的改進
-加入帶樣式標籤、含組合重音的 JSON 範例，確認略過標籤時不會略過重音。
+以跨行且帶樣式的字幕驗證：換行符不計入字數，重音和行內空格照常計入。

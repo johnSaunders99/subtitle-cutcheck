@@ -423,9 +423,29 @@ class CLI(unittest.TestCase):
         self.assertEqual(short_video.returncode, 1, short_video.stderr)
         timing_issue, = json.loads(short_video.stdout)["issues"]
         self.assertNotIn("character_count_unit", timing_issue)
+        self.assertNotIn("characters", timing_issue)
         text = self.run_cli(*args)
         self.assertIn("minimum removal at current duration in Unicode code points: 1", text.stdout)
         self.assertEqual(file.read_bytes(), original)
+
+    def test_styled_combining_mark_counts_match_ranking_and_cut_advice(self):
+        file = ROOT / "examples/combining-marks-styled.srt"
+        before = file.read_bytes()
+        args = (file, "--duration", "00:00:02,000", "--max-cps", "1", "--top-cps", "2", "--json")
+        raw = self.run_cli(*args)
+        self.assertEqual(raw.returncode, 1, raw.stderr)
+        self.assertEqual([(i["cue"], i["characters"]) for i in json.loads(raw.stdout)["issues"]],
+                         [(1, 8), (2, 9)])
+        ignored = self.run_cli(*args, "--cps-ignore-style-tags")
+        self.assertEqual(ignored.returncode, 1, ignored.stderr)
+        report = json.loads(ignored.stdout)
+        self.assertEqual([(r["cue"], r["characters"]) for r in report["top_cps"]], [(2, 2), (1, 1)])
+        issue, = report["issues"]
+        self.assertEqual((issue["cue"], issue["characters"], issue["character_count_unit"]),
+                         (2, 2, "unicode_code_point"))
+        self.assertEqual((issue["characters_to_remove"], issue["characters_to_remove_at_current_duration"]),
+                         (1, 1))
+        self.assertEqual(file.read_bytes(), before)
 
     def test_reading_speed_current_duration_omits_advice_when_time_needs_repair(self):
         sample = cue(1, "00:00:00,000", "00:00:00,600", "Read me")

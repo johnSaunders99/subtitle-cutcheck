@@ -54,7 +54,7 @@ def main(argv=None):
         for issue in payload["issues"]:
             for field in ("required_duration_ms", "available_duration_ms", "extension_fits",
                           "max_characters_in_available_time", "characters_to_remove",
-                          "characters_to_remove_at_current_duration"):
+                          "characters_to_remove_at_current_duration", "characters"):
                 if issue[field] is None:
                     del issue[field]
             if "characters_to_remove" in issue or "characters_to_remove_at_current_duration" in issue:

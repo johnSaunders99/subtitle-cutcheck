@@ -38,6 +38,7 @@ class Issue:
     extension_limits: tuple[ExtensionLimit, ...] = ()
     characters_to_remove: int | None = None
     characters_to_remove_at_current_duration: int | None = None
+    characters: int | None = None
 
 
 @dataclass(frozen=True)
@@ -177,10 +178,10 @@ def check(text, duration_ms, end_margin_ms=0, min_duration_ms=0, min_gap_ms=0, *
             if max_cps and scaled_characters > max_cps * elapsed:
                 # Round up so the proposed duration actually meets the limit.
                 minimum_ms = (scaled_characters + max_cps - 1) // max_cps
-                speed_issues[line] = (len(issues), characters)
+                speed_issues[line] = len(issues)
                 issues.append(Issue("reading_speed_exceeded", line, number,
                                     f"{characters} characters in {elapsed} ms exceeds {max_cps} characters/s",
-                                    required_duration_ms=minimum_ms))
+                                    required_duration_ms=minimum_ms, characters=characters))
         cue = Cue(number, line, start, end)
         cues.append(cue)
         if elapsed < min_duration_ms:
@@ -202,8 +203,9 @@ def check(text, duration_ms, end_margin_ms=0, min_duration_ms=0, min_gap_ms=0, *
     chronological = sorted(cues, key=lambda x: (x.start, x.line))
     for position, cue in enumerate(chronological):
         if cue.line in speed_issues:
-            index, characters = speed_issues[cue.line]
+            index = speed_issues[cue.line]
             issue = issues[index]
+            characters = issue.characters
             following = chronological[position + 1] if position + 1 < len(chronological) else None
             available, limits = _extension_window(cue, furthest, following, duration_ms, end_margin_ms, min_gap_ms)
             fits = issue.required_duration_ms <= available
