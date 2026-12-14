@@ -428,6 +428,21 @@ class CLI(unittest.TestCase):
         self.assertIn("minimum removal at current duration in Unicode code points: 1", text.stdout)
         self.assertEqual(file.read_bytes(), original)
 
+    def test_reading_speed_counts_multiline_styled_text(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            file = Path(tmp) / "multiline.srt"
+            file.write_text(cue(1, "00:00:00,000", "00:00:01,000",
+                                "<i>e\u0301 x</i>\n<b>y</b>"), encoding="utf-8")
+            before = file.read_bytes()
+            run = self.run_cli(file, "--duration", "00:00:01,000", "--max-cps", "4",
+                               "--top-cps", "1", "--cps-ignore-style-tags", "--json")
+            self.assertEqual(run.returncode, 1, run.stderr)
+            report = json.loads(run.stdout)
+            issue, = report["issues"]
+            self.assertEqual((issue["characters"], issue["characters_to_remove"]), (5, 1))
+            self.assertEqual(report["top_cps"][0]["characters"], 5)
+            self.assertEqual(file.read_bytes(), before)
+
     def test_styled_combining_mark_counts_match_ranking_and_cut_advice(self):
         file = ROOT / "examples/combining-marks-styled.srt"
         before = file.read_bytes()
