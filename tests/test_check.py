@@ -443,6 +443,13 @@ class CLI(unittest.TestCase):
             self.assertEqual(report["top_cps"][0]["characters"], 5)
             self.assertEqual(file.read_bytes(), before)
 
+            run = self.run_cli(file, "--duration", "00:00:01,000", "--max-cps", "5",
+                               "--max-line-chars", "10", "--cps-ignore-style-tags", "--json")
+            self.assertEqual(run.returncode, 1, run.stderr)
+            issue, = json.loads(run.stdout)["issues"]
+            self.assertEqual(issue["code"], "line_too_long")
+            self.assertEqual(file.read_bytes(), before)
+
     def test_styled_combining_mark_counts_match_ranking_and_cut_advice(self):
         file = ROOT / "examples/combining-marks-styled.srt"
         before = file.read_bytes()
